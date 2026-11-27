@@ -11,6 +11,7 @@ rem ============================================================
 cd /d "%~dp0..\.."
 set APPDIR=%CD%
 set TASK=PLANTEC Permitting System
+if exist "%APPDIR%\node\node.exe" set "PATH=%APPDIR%\node;%PATH%"
 
 net session >nul 2>&1
 if errorlevel 1 (

@@ -24,7 +24,25 @@ for (const item of ['server', 'shared', 'dist', 'deploy', 'docs', 'templates', '
 console.log('3) 운영용 구성요소 설치 (개발 도구 제외)');
 execSync('npm ci --omit=dev --ignore-scripts', { cwd: stage, stdio: 'inherit' });
 
-const out = path.join(root, 'release', `plantec-permitting-${pkg.version}.zip`);
+// Windows용: --node-win <node-vXX-win-x64.zip 경로> 지정 시 Node.js 를 함께 넣어 더블클릭 실행 가능
+const nodeArg = process.argv.indexOf('--node-win');
+let suffix = '';
+if (nodeArg > 0) {
+  const nz = new AdmZip(process.argv[nodeArg + 1]);
+  const nodeDir = path.join(stage, 'node');
+  for (const e of nz.getEntries()) {
+    if (e.isDirectory) continue;
+    const rel = e.entryName.split('/').slice(1).join('/');
+    const dest = path.join(nodeDir, rel);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, e.getData());
+  }
+  fs.copyFileSync(path.join(root, 'deploy', 'windows', 'START-PLANTEC.bat'), path.join(stage, 'START-PLANTEC.bat'));
+  fs.copyFileSync(path.join(root, 'deploy', 'windows', 'README-FIRST.txt'), path.join(stage, 'README-FIRST.txt'));
+  suffix = '-windows';
+  console.log('4) Windows용 Node.js 포함');
+}
+const out = path.join(root, 'release', `plantec-permitting-${pkg.version}${suffix}.zip`);
 const zip = new AdmZip();
 zip.addLocalFolder(path.join(root, 'release', 'stage'));
 zip.writeZip(out);

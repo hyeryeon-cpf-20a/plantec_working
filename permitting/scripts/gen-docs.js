@@ -8,7 +8,7 @@ process.env.PLANTEC_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'plantec-ge
 const { MASTER_TABLES, RULE_VARIABLES, MILESTONES } = await import('../shared/schema.js');
 const { openDb, closeDb } = await import('../server/db.js');
 openDb();
-const { buildWorkbook, fieldRows, TABLE_ORDER } = await import('../server/importer.js');
+const { workbookBuffer, fieldRows, TABLE_ORDER } = await import('../server/importer.js');
 const P = await import('../shared/projectSchema.js');
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -60,8 +60,8 @@ for (const [name, label, fields] of [['PROJECT_FIELDS', '프로젝트 (PROJECT_M
 fs.writeFileSync(path.join(root, 'docs', '02_field-definitions.md'), md);
 
 fs.mkdirSync(path.join(root, 'templates', 'by-table'), { recursive: true });
-fs.writeFileSync(path.join(root, 'templates', 'PLANTEC_Import_Template_ALL.xlsx'), await buildWorkbook(TABLE_ORDER));
-for (const t of TABLE_ORDER) fs.writeFileSync(path.join(root, 'templates', 'by-table', `${t}.xlsx`), await buildWorkbook([t]));
+fs.writeFileSync(path.join(root, 'templates', 'PLANTEC_Import_Template_ALL.xlsx'), await workbookBuffer(TABLE_ORDER));
+for (const t of TABLE_ORDER) fs.writeFileSync(path.join(root, 'templates', 'by-table', `${t}.xlsx`), await workbookBuffer([t]));
 closeDb();
 fs.rmSync(process.env.PLANTEC_DATA_DIR, { recursive: true, force: true });
 console.log('docs/02_field-definitions.md, templates/*.xlsx 생성 완료');

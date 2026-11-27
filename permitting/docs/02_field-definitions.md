@@ -69,8 +69,10 @@
 | `asset.existing_permit_codes` | 기존 인허가 코드 목록 |
 | `agg.storage_kg / agg.handling_kg / agg.manufacture_kg / agg.use_kg` | 판정 단위 합산량 (kg) |
 | `agg.storage_m3` | 판정 단위 합산 저장량 (m3) |
-| `agg.max_design_pressure` | 판정 단위 최대 설계압력 |
+| `agg.max_design_pressure` | 판정 단위 최대 설계압력 (MPa) |
+| `agg.max_concentration / agg.min_concentration` | 판정 단위 내 최고/최저 농도 (wt%) |
 | `agg.count` | 판정 단위 설비/배관 수 |
+| `agg.roles / agg.kinds / agg.fluid_codes` | 판정 단위 내 시설 역할 · 설비/배관 구분 · 유체 코드 목록 (예: agg.kinds contains 'LINE') |
 | `project.kind` | 신규/증설/개조/이설/철거 |
 | `project.industrial_complex` | 산업단지 여부 (bool) |
 | `project.business_type` | 사업 종류 |
@@ -203,14 +205,14 @@
 | 필드명 | 항목명 | 형식 | 필수 | 허용값 | 단위 | 참조 | 설명 |
 |---|---|---|---|---|---|---|---|
 | `req_id` (PK) | 요구조건 ID | 문자 | Y |  |  |  |  |
-| `category` | 분류 | 선택값 | Y | 법정 안전거리 / 설비 이격거리 / 방폭 / 방폭기기 선정 / 매설깊이 / 매설물 이격거리 / 설치기준 / 재질 및 구조기준 / 안전장치 / 기타 |  |  |  |
+| `category` | 분류 | 선택값 | Y | 법정 안전거리 / 설비 이격거리 / 방폭 및 위험장소 / 방폭기기 선정 / 매설깊이 / 지하매설물 이격거리 / 배관 설치기준 / 설비 설치기준 / 재질 및 구조기준 / 안전장치 / 환기 및 방출설비 / 소방 및 전기안전 / 시험 및 검사 기준 / 기타 |  |  |  |
 | `title` | 요구조건명 | 문자 | Y |  |  |  |  |
 | `target_kind` | 적용 대상 | 선택값 | Y | ANY / EQUIPMENT / LINE |  |  |  |
 | `condition` | 적용 조건식 | 조건식 | Y |  |  |  | 예: fluid.flammable and asset.design_pressure >= 1 |
 | `requirement_text` | 요구조건 내용 | 긴 문자 | Y |  |  |  |  |
 | `value_type` | 기준값 유형 | 선택값 |  | MIN / MAX / EQ / TEXT |  |  |  |
 | `value` | 기준값 | 숫자 |  |  |  |  |  |
-| `value_expr` | 기준값 계산식 | 조건식 |  |  |  |  | 용량 등에 따라 계산되는 경우. value보다 우선 |
+| `value_expr` | 기준값 계산식 | 조건식 |  |  |  |  | 저장량 등에 따라 계산되거나 구간별로 달라지는 경우 (if, sqrt, cbrt, pow 사용 가능). value보다 우선 |
 | `value_unit` | 단위 | 문자 |  |  |  |  |  |
 | `law_id` | 근거 법령 ID | 참조 ID |  |  |  | LAW_DB.law_id | LAW_DB.law_id |
 | `article` | 조문/별표 | 문자 |  |  |  |  | 예: 제00조 제0항, 별표 0 |

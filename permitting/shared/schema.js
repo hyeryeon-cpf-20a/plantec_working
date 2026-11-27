@@ -107,15 +107,15 @@ export const COVERAGE_DONE = ['구축 완료', '검증 완료', '해당 없음']
 export const COMMON_DOC_TYPES = ['P&ID', 'PFD', 'Plot Plan', 'Equipment List', 'Line List', 'Layout', 'Data Sheet', '배관도', '구조계산서', '위치도', '안전성 평가', '기타'];
 
 export const DESIGN_REQ_CATEGORIES = [
-  '법정 안전거리', '설비 이격거리', '방폭', '방폭기기 선정', '매설깊이', '매설물 이격거리',
-  '설치기준', '재질 및 구조기준', '안전장치', '기타',
+  '법정 안전거리', '설비 이격거리', '방폭 및 위험장소', '방폭기기 선정', '매설깊이', '지하매설물 이격거리',
+  '배관 설치기준', '설비 설치기준', '재질 및 구조기준', '안전장치', '환기 및 방출설비', '소방 및 전기안전', '시험 및 검사 기준', '기타',
 ];
 // 설계 메뉴(안전거리/방폭/매설배관/기타) → 카테고리 묶음
 export const DESIGN_MENU_CATEGORIES = {
   distance: ['법정 안전거리', '설비 이격거리'],
-  hazloc: ['방폭', '방폭기기 선정'],
-  buried: ['매설깊이', '매설물 이격거리'],
-  other: ['설치기준', '재질 및 구조기준', '안전장치', '기타'],
+  hazloc: ['방폭 및 위험장소', '방폭기기 선정'],
+  buried: ['매설깊이', '지하매설물 이격거리'],
+  other: ['배관 설치기준', '설비 설치기준', '재질 및 구조기준', '안전장치', '환기 및 방출설비', '소방 및 전기안전', '시험 및 검사 기준', '기타'],
 };
 
 /* ------------------------------------------------------------------ */
@@ -139,7 +139,7 @@ export const META_FIELDS = [
 /** @type {Record<string, {label:string, group:string, pk:string, desc:string, fields:any[], display?:string}>} */
 export const MASTER_TABLES = {
   FLUID_DB: {
-    label: 'Fluid DB', group: '공통', pk: 'fluid_code', display: 'name_ko',
+    label: 'Fluid DB', group: '공통 DB', pk: 'fluid_code', display: 'name_ko',
     desc: '유체 물성 및 위험성 분류. 설계/실행 공통.',
     fields: [
       { name: 'fluid_code', label: '유체 코드', type: 'text', required: true, desc: '예: NH3, H2, LNG' },
@@ -167,7 +167,7 @@ export const MASTER_TABLES = {
     ],
   },
   EQUIPMENT_DB: {
-    label: 'Equipment DB', group: '공통', pk: 'equip_type_code', display: 'name_ko',
+    label: 'Equipment DB', group: '공통 DB', pk: 'equip_type_code', display: 'name_ko',
     desc: '설비 종류 Master.',
     fields: [
       { name: 'equip_type_code', label: '설비 종류 코드', type: 'text', required: true },
@@ -180,7 +180,7 @@ export const MASTER_TABLES = {
     ],
   },
   PIPING_DB: {
-    label: 'Piping DB', group: '공통', pk: 'pipe_type_code', display: 'name_ko',
+    label: 'Piping DB', group: '공통 DB', pk: 'pipe_type_code', display: 'name_ko',
     desc: '배관 종류 Master.',
     fields: [
       { name: 'pipe_type_code', label: '배관 종류 코드', type: 'text', required: true },
@@ -192,7 +192,7 @@ export const MASTER_TABLES = {
     ],
   },
   FACILITY_MASTER: {
-    label: 'Facility DB', group: '공통', pk: 'facility_code', display: 'name',
+    label: 'Facility DB', group: '공통 DB', pk: 'facility_code', display: 'name',
     desc: '법적 시설 및 사업장 분류 (예: 제조시설, 저장시설, 사용시설, 공급시설).',
     fields: [
       { name: 'facility_code', label: '시설 분류 코드', type: 'text', required: true },
@@ -202,7 +202,7 @@ export const MASTER_TABLES = {
     ],
   },
   LAW_DB: {
-    label: 'Law DB', group: '법령', pk: 'law_id', display: 'law_name',
+    label: 'Law DB', group: '공통 DB', pk: 'law_id', display: 'law_name',
     desc: '법령·시행령·시행규칙·고시·기술기준 목록. 실제 법령은 별도 조사/검증 후 등록.',
     fields: [
       { name: 'law_id', label: '법령 ID', type: 'text', required: true },
@@ -217,7 +217,7 @@ export const MASTER_TABLES = {
     ],
   },
   DESIGN_REQ_DB: {
-    label: 'Design Requirement DB', group: '설계', pk: 'req_id', display: 'title',
+    label: 'Design Requirement DB', group: '설계 DB', pk: 'req_id', display: 'title',
     desc: '법적 설계 요구조건 규칙. 조건식이 참이면 해당 요구조건과 기준값을 도출.',
     fields: [
       { name: 'req_id', label: '요구조건 ID', type: 'text', required: true },
@@ -228,13 +228,13 @@ export const MASTER_TABLES = {
       { name: 'requirement_text', label: '요구조건 내용', type: 'longtext', required: true },
       { name: 'value_type', label: '기준값 유형', type: 'enum', enum: ['MIN', 'MAX', 'EQ', 'TEXT'], default: 'TEXT' },
       { name: 'value', label: '기준값', type: 'num' },
-      { name: 'value_expr', label: '기준값 계산식', type: 'expr', desc: '용량 등에 따라 계산되는 경우. value보다 우선' },
+      { name: 'value_expr', label: '기준값 계산식', type: 'expr', desc: '저장량 등에 따라 계산되거나 구간별로 달라지는 경우 (if, sqrt, cbrt, pow 사용 가능). value보다 우선' },
       { name: 'value_unit', label: '단위', type: 'text' },
       ...basis,
     ],
   },
   PERMIT_AUTHORITY: {
-    label: 'Authority DB', group: '인허가', pk: 'authority_code', display: 'authority_name',
+    label: 'Authority DB', group: '실행 DB', pk: 'authority_code', display: 'authority_name',
     desc: '신청기관 및 관할기관.',
     fields: [
       { name: 'authority_code', label: '기관 코드', type: 'text', required: true },
@@ -246,7 +246,7 @@ export const MASTER_TABLES = {
     ],
   },
   PERMIT_MASTER: {
-    label: 'Permit DB', group: '인허가', pk: 'permit_code', display: 'permit_name',
+    label: 'Permit DB', group: '실행 DB', pk: 'permit_code', display: 'permit_name',
     desc: '인허가 종류 및 기본정보.',
     fields: [
       { name: 'permit_code', label: '인허가 코드', type: 'text', required: true },
@@ -264,7 +264,7 @@ export const MASTER_TABLES = {
     ],
   },
   PERMIT_APPLICABILITY: {
-    label: 'Applicability Rule', group: '인허가', pk: 'rule_id', display: 'reason_text',
+    label: 'Applicability Rule', group: '실행 DB', pk: 'rule_id', display: 'reason_text',
     desc: '인허가 적용조건. 하나의 인허가에 여러 규칙, 하나의 설비에 여러 인허가 가능.',
     fields: [
       { name: 'rule_id', label: '규칙 ID', type: 'text', required: true },
@@ -279,7 +279,7 @@ export const MASTER_TABLES = {
     ],
   },
   PERMIT_EXEMPTION: {
-    label: 'Exemption Rule', group: '인허가', pk: 'exemption_id', display: 'reason_text',
+    label: 'Exemption Rule', group: '실행 DB', pk: 'exemption_id', display: 'reason_text',
     desc: '적용 제외 및 면제조건.',
     fields: [
       { name: 'exemption_id', label: '제외/면제 ID', type: 'text', required: true },
@@ -291,7 +291,7 @@ export const MASTER_TABLES = {
     ],
   },
   PERMIT_CHANGE_RULE: {
-    label: 'Change Rule', group: '인허가', pk: 'change_rule_id', display: 'description',
+    label: 'Change Rule', group: '실행 DB', pk: 'change_rule_id', display: 'description',
     desc: '변경허가 및 변경신고 조건. 조건 충족 시 변경 인허가 후보 도출.',
     fields: [
       { name: 'change_rule_id', label: '변경규칙 ID', type: 'text', required: true },
@@ -303,7 +303,7 @@ export const MASTER_TABLES = {
     ],
   },
   PERMIT_DEEMED_APPROVAL: {
-    label: 'Deemed Approval', group: '인허가', pk: 'deemed_id', display: 'description',
+    label: 'Deemed Approval', group: '실행 DB', pk: 'deemed_id', display: 'description',
     desc: '인허가 의제처리 조건.',
     fields: [
       { name: 'deemed_id', label: '의제 ID', type: 'text', required: true },
@@ -316,7 +316,7 @@ export const MASTER_TABLES = {
     ],
   },
   PERMIT_DEADLINE: {
-    label: 'Deadline DB', group: '인허가', pk: 'deadline_id', display: 'permit_code',
+    label: 'Deadline DB', group: '실행 DB', pk: 'deadline_id', display: 'permit_code',
     desc: '법정 제출기한 및 기준일. 법정 기한 = 기준일 ∓ 일수.',
     fields: [
       { name: 'deadline_id', label: '기한 ID', type: 'text', required: true },
@@ -331,7 +331,7 @@ export const MASTER_TABLES = {
     ],
   },
   PERMIT_PROCESSING_TIME: {
-    label: 'Processing Time DB', group: '인허가', pk: 'proc_id', display: 'permit_code',
+    label: 'Processing Time DB', group: '실행 DB', pk: 'proc_id', display: 'permit_code',
     desc: '법정 처리기간. 제출기한과 구분하여 관리.',
     fields: [
       { name: 'proc_id', label: '처리기간 ID', type: 'text', required: true },
@@ -342,7 +342,7 @@ export const MASTER_TABLES = {
     ],
   },
   PERMIT_DOCUMENT: {
-    label: 'Document DB', group: '인허가', pk: 'doc_code', display: 'doc_name',
+    label: 'Document DB', group: '실행 DB', pk: 'doc_code', display: 'doc_name',
     desc: '인허가별 필요 제출서류.',
     fields: [
       { name: 'doc_code', label: '서류 코드', type: 'text', required: true },
@@ -358,7 +358,7 @@ export const MASTER_TABLES = {
     ],
   },
   PERMIT_INSPECTION: {
-    label: 'Inspection DB', group: '인허가', pk: 'insp_code', display: 'insp_name',
+    label: 'Inspection DB', group: '실행 DB', pk: 'insp_code', display: 'insp_name',
     desc: '인허가별 검사·감리 종류 및 검사 시점.',
     fields: [
       { name: 'insp_code', label: '검사 코드', type: 'text', required: true },
@@ -382,7 +382,7 @@ export const MASTER_TABLES = {
     ],
   },
   PERMIT_SEQUENCE: {
-    label: 'Sequence DB', group: '인허가', pk: 'seq_id', display: 'relation_desc',
+    label: 'Sequence DB', group: '실행 DB', pk: 'seq_id', display: 'relation_desc',
     desc: '인허가/검사/공정 선후행 관계.',
     fields: [
       { name: 'seq_id', label: '선후행 ID', type: 'text', required: true },
@@ -397,7 +397,7 @@ export const MASTER_TABLES = {
     ],
   },
   HOLIDAY: {
-    label: 'Holiday DB', group: '공통', pk: 'holiday_date', display: 'name',
+    label: 'Holiday DB', group: '공통 DB', pk: 'holiday_date', display: 'name',
     desc: '영업일 계산용 공휴일. 연도별로 관리자가 등록.',
     fields: [
       { name: 'holiday_date', label: '날짜', type: 'date', required: true },
@@ -405,7 +405,7 @@ export const MASTER_TABLES = {
     ],
   },
   LAW_COVERAGE: {
-    label: 'Law Coverage', group: '법령', pk: 'coverage_id', display: 'topic',
+    label: 'Law Coverage', group: '공통 DB', pk: 'coverage_id', display: 'topic',
     desc: '법령 조사 범위 및 누락 관리. 구축 완료 전 분야는 판정 시 "법령 DB 미구축"으로 표시.',
     fields: [
       { name: 'coverage_id', label: '조사 ID', type: 'text', required: true },
@@ -421,7 +421,7 @@ export const MASTER_TABLES = {
     ],
   },
   SOURCE_HISTORY: {
-    label: 'Source History', group: '법령', pk: 'history_id', display: 'record_key',
+    label: 'Source History', group: '공통 DB', pk: 'history_id', display: 'record_key',
     desc: '법적 근거 및 검증 이력.',
     fields: [
       { name: 'history_id', label: '이력 ID', type: 'text', required: true },
@@ -478,8 +478,10 @@ export const RULE_VARIABLES = [
   ['asset.existing_permit_codes', '기존 인허가 코드 목록'],
   ['agg.storage_kg / agg.handling_kg / agg.manufacture_kg / agg.use_kg', '판정 단위 합산량 (kg)'],
   ['agg.storage_m3', '판정 단위 합산 저장량 (m3)'],
-  ['agg.max_design_pressure', '판정 단위 최대 설계압력'],
+  ['agg.max_design_pressure', '판정 단위 최대 설계압력 (MPa)'],
+  ['agg.max_concentration / agg.min_concentration', '판정 단위 내 최고/최저 농도 (wt%)'],
   ['agg.count', '판정 단위 설비/배관 수'],
+  ['agg.roles / agg.kinds / agg.fluid_codes', "판정 단위 내 시설 역할 · 설비/배관 구분 · 유체 코드 목록 (예: agg.kinds contains 'LINE')"],
   ['project.kind', '신규/증설/개조/이설/철거'],
   ['project.industrial_complex', '산업단지 여부 (bool)'],
   ['project.business_type', '사업 종류'],

@@ -8,7 +8,7 @@ import { MASTER_TABLES, MASTER_TABLE_NAMES, RULE_VARIABLES } from '../../shared/
 import { evaluate, validate, variablesOf, UNKNOWN } from '../../shared/expr.js';
 import { ah } from '../util.js';
 import { listMaster, getMaster, coerceRow, refErrors, upsertMaster, deactivateMaster, masterHistory, masterCounts, createLawVersion } from '../master.js';
-import { buildWorkbook, toCsv, parseUpload, validateSheets, createImportJob, commitImportJob, importJobs, TABLE_ORDER, fieldRows } from '../importer.js';
+import { workbookBuffer, toCsv, parseUpload, validateSheets, createImportJob, commitImportJob, importJobs, TABLE_ORDER, fieldRows } from '../importer.js';
 import { assetCtx, loadMasterCache, invalidateHolidays } from '../engine.js';
 import { loadTestMasterData, deactivateTestData, createSampleProject } from '../testdata.js';
 
@@ -34,12 +34,12 @@ r.get('/master/meta', ah((_req, res) => {
 
 r.get('/master/template.xlsx', ah(async (req, res) => {
   const tables = req.query.tables ? String(req.query.tables).split(',').map(tableOf) : TABLE_ORDER;
-  sendXlsx(res, await buildWorkbook(tables), `PLANTEC_Import_Template_${tables.length === 1 ? tables[0] : 'ALL'}.xlsx`);
+  sendXlsx(res, await workbookBuffer(tables), `PLANTEC_Import_Template_${tables.length === 1 ? tables[0] : 'ALL'}.xlsx`);
 }));
 
 r.get('/master/export.xlsx', ah(async (req, res) => {
   const tables = req.query.tables ? String(req.query.tables).split(',').map(tableOf) : TABLE_ORDER;
-  sendXlsx(res, await buildWorkbook(tables, { withData: true }), `PLANTEC_DB_Export_${tables.length === 1 ? tables[0] : 'ALL'}_${now().slice(0, 10)}.xlsx`);
+  sendXlsx(res, await workbookBuffer(tables, { withData: true }), `PLANTEC_DB_Export_${tables.length === 1 ? tables[0] : 'ALL'}_${now().slice(0, 10)}.xlsx`);
 }));
 
 r.get('/master/field-definitions', ah((req, res) => {
@@ -113,7 +113,12 @@ r.post('/master/test-data', ah((req, res) => {
     invalidateHolidays();
     return res.json({ project_id: createSampleProject(req.user) });
   }
-  throw new HttpError(400, 'action: load | deactivate | sample-project');
+  if (action === 'sample-project-only') {
+    // Excel 로 TEST 데이터를 업로드한 뒤 샘플 프로젝트만 생성 (Import 경로 검증용)
+    invalidateHolidays();
+    return res.json({ project_id: createSampleProject(req.user) });
+  }
+  throw new HttpError(400, 'action: load | deactivate | sample-project | sample-project-only');
 }));
 
 r.get('/master/lookup/:table', ah((req, res) => {

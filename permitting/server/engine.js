@@ -126,7 +126,8 @@ export function assetCtx(asset, pfluid, cache, project) {
   const agg = {
     storage_kg: a.storage_kg, storage_m3: a.storage_m3, handling_kg: a.handling_kg,
     manufacture_kg: a.manufacture_kg, use_kg: a.use_kg, max_design_pressure: a.design_pressure, count: 1,
-    roles: a.roles, fluid_codes: fluid ? [fluid.code] : undefined,
+    roles: a.roles, fluid_codes: fluid ? [fluid.code] : undefined, kinds: [a.kind],
+    max_concentration: pf?.concentration, min_concentration: pf?.concentration,
   };
   for (const k of Object.keys(agg)) if (agg[k] === undefined) delete agg[k];
   return { fluid, pf, asset: a, agg, project: projectCtx(project) };
@@ -148,13 +149,19 @@ function groupCtx(members, project, fluidMaster) {
   }
   const pressures = members.map((m) => m.ctx.asset.design_pressure).filter((v) => v != null);
   if (pressures.length) agg.max_design_pressure = Math.max(...pressures);
+  agg._missing.max_design_pressure = members.length - pressures.length;
   agg.roles = [...new Set(members.flatMap((m) => m.ctx.asset.roles || []))];
   agg.fluid_codes = [...new Set(members.map((m) => m.ctx.fluid?.code).filter(Boolean))];
   agg.kinds = [...new Set(members.map((m) => m.asset.asset_kind))];
   const ctx = { agg, project: projectCtx(project) };
   if (fluidMaster) ctx.fluid = fluidMaster;
   else if (agg.fluid_codes.length === 1 && members.every((m) => m.ctx.fluid)) ctx.fluid = members[0].ctx.fluid;
+  const concs = members.map((m) => m.ctx.pf?.concentration).filter((v) => v != null);
+  if (concs.length) { agg.max_concentration = Math.max(...concs); agg.min_concentration = Math.min(...concs); }
+  agg._missing.max_concentration = members.length - concs.length;
+  agg._missing.min_concentration = members.length - concs.length;
   if (members.length === 1) { ctx.asset = members[0].ctx.asset; ctx.pf = members[0].ctx.pf; }
+  else if (members.every((m) => m.ctx.pf && m.ctx.pf.id === members[0].ctx.pf.id)) ctx.pf = members[0].ctx.pf; // 동일 프로젝트 유체
   return ctx;
 }
 
@@ -569,17 +576,19 @@ export function syncPermitWps(permitId) {
 /* ------------------------------------------------------------------ */
 /* 일정 산정                                                             */
 /* ------------------------------------------------------------------ */
-let holidayCache = null;
-export function holidays() {
-  if (!holidayCache) holidayCache = new Set(all('SELECT holiday_date FROM HOLIDAY WHERE _active = 1').map((r) => r.holiday_date));
-  return holidayCache;
+let holidayCache = {};
+/** 영업일 계산용 공휴일 (REAL, 테스트 사용 프로젝트는 TEST 포함) */
+export function holidays(useTest = false) {
+  const k = useTest ? 'T' : 'R';
+  if (!holidayCache[k]) holidayCache[k] = new Set(activeRows('HOLIDAY', { useTest }).map((r) => r.holiday_date));
+  return holidayCache[k];
 }
-export function invalidateHolidays() { holidayCache = null; }
+export function invalidateHolidays() { holidayCache = {}; }
 
-function holidayWarning(date) {
+function holidayWarning(date, H) {
   if (!date) return null;
   const y = date.slice(0, 4);
-  const n = get("SELECT COUNT(*) n FROM HOLIDAY WHERE _active = 1 AND substr(holiday_date,1,4) = ?", y).n;
+  const n = [...H].filter((d) => d.startsWith(y)).length;
   return n ? null : `${y}년 공휴일(HOLIDAY DB) 미등록 — 영업일 계산은 주말만 제외됨`;
 }
 
@@ -618,7 +627,7 @@ export function recalcPermit(permitId, userName, cause = '재산정') {
   const project = get('SELECT * FROM projects WHERE id = ?', p.project_id);
   const opts = { useTest: !!project.use_test_data, basisDate: project.law_basis_date || null };
   const wps = permitWps(permitId);
-  const H = holidays();
+  const H = holidays(!!project.use_test_data);
   const trace = [];
   const issues = [];
   if (['적용 비대상', '적용 제외', '면제'].includes(p.applicability)) {
@@ -638,7 +647,7 @@ export function recalcPermit(permitId, userName, cause = '재산정') {
     if (ms.missing) { issues.push(`기준일 산정 불가: ${ms.missing}`); trace.push(`✕ [${d.deadline_id}] ${MILESTONE_BY_KEY[d.milestone]?.label} 기준 — ${ms.missing}`); continue; }
     const offset = (d.direction === 'AFTER' ? 1 : -1) * Number(d.offset_days || 0);
     const date = addDays(ms.date, offset, d.day_type, H);
-    const hw = d.day_type === 'BUSINESS' ? holidayWarning(date) : null;
+    const hw = d.day_type === 'BUSINESS' ? holidayWarning(date, H) : null;
     trace.push(`✓ [${d.deadline_id}] ${ms.label} ${ms.date} ${d.direction === 'AFTER' ? '+' : '−'} ${d.offset_days}${d.day_type === 'BUSINESS' ? '영업일' : '일'} = ${date} (${d.requirement_kind === 'APPROVE' ? '승인 완료 필요' : '제출 필요'}) ${lawLabel(d) ? `[${lawLabel(d)}]` : ''}${hw ? ` ⚠ ${hw}` : ''}`);
     if (d.requirement_kind === 'APPROVE') { if (!approveRequired || date < approveRequired) { approveRequired = date; governing = governing || ms; } }
     else if (!submitDeadline || date < submitDeadline) { submitDeadline = date; governing = ms; }
@@ -719,7 +728,7 @@ export function recalcInspection(inspId, userName, cause, wpsIn) {
   const wps = wpsIn || (i.permit_id ? permitWps(i.permit_id) : []);
   const opts = (() => { const pr = get('SELECT * FROM projects WHERE id = ?', i.project_id); return { useTest: !!pr.use_test_data, basisDate: pr.law_basis_date }; })();
   const master = i.insp_code ? activeRows('PERMIT_INSPECTION', opts).find((x) => x.insp_code === i.insp_code) : null;
-  const H = holidays();
+  const H = holidays(opts.useTest);
   const trace = [];
   let planned = null; let msDate = null; let status = 'OK';
   if (i.milestone && i.milestone !== 'PRIOR_APPROVAL' && i.milestone !== 'CERT_EXPIRY') {

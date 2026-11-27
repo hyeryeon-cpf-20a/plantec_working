@@ -13,9 +13,11 @@ const L = (id) => ({ law_id: id, article: '[TEST] 가상 조문' });
 
 export const TEST_DATA = {
   LAW_DB: [
-    { law_id: 'TEST-LAW-GAS', law_name: '[TEST] 가스안전 테스트법 (가상 법령)', law_level: '법률', category: '고압가스' },
+    { law_id: 'TEST-LAW-GAS', law_name: '[TEST] 가스안전 테스트법 (가상 법령)', law_level: '법률', category: '고압가스', ministry: '[TEST] 가상 부처' },
     { law_id: 'TEST-LAW-GAS-R', law_name: '[TEST] 가스안전 테스트법 시행규칙 (가상)', law_level: '시행규칙', parent_law_id: 'TEST-LAW-GAS', category: '고압가스' },
     { law_id: 'TEST-LAW-STD', law_name: '[TEST] 가스 테스트 기술기준 (가상)', law_level: '기술기준', category: '고압가스' },
+    { law_id: 'TEST-LAW-CITY', law_name: '[TEST] 도시가스 테스트법 (가상 법령)', law_level: '법률', category: '도시가스' },
+    { law_id: 'TEST-LAW-H2', law_name: '[TEST] 수소 테스트법 (가상 법령)', law_level: '법률', category: '수소' },
     { law_id: 'TEST-LAW-CHEM', law_name: '[TEST] 화학물질 테스트법 (가상 법령)', law_level: '법률', category: '화학물질' },
     { law_id: 'TEST-LAW-SAFE', law_name: '[TEST] 산업안전 테스트법 (가상 법령)', law_level: '법률', category: '산업안전' },
     { law_id: 'TEST-LAW-ROAD', law_name: '[TEST] 도로 테스트법 (가상 법령)', law_level: '법률', category: '도로' },
@@ -27,10 +29,10 @@ export const TEST_DATA = {
     { authority_code: 'TEST-AUTH-LABOR', authority_name: '[TEST] 가상 노동관청', authority_type: '중앙행정기관' },
   ],
   FLUID_DB: [
-    { fluid_code: 'TEST-NH3', name_ko: '암모니아 [TEST]', name_en: 'Ammonia', formula: 'NH3', std_state: '기체', flammable: 1, toxic: 1, gas_group: 'IIA', temp_class: 'T1', chem_class: '사고대비물질(TEST)', gas_class: '가연성,독성,특정고압가스' },
-    { fluid_code: 'TEST-H2', name_ko: '수소 [TEST]', name_en: 'Hydrogen', formula: 'H2', std_state: '기체', flammable: 1, toxic: 0, gas_group: 'IIC', temp_class: 'T1', gas_class: '가연성,특정고압가스' },
-    { fluid_code: 'TEST-NG', name_ko: '도시가스(천연가스) [TEST]', name_en: 'Natural Gas', formula: 'CH4', std_state: '기체', flammable: 1, toxic: 0, gas_group: 'IIA', temp_class: 'T1', gas_class: '가연성' },
-    { fluid_code: 'TEST-N2', name_ko: '질소 [TEST]', name_en: 'Nitrogen', formula: 'N2', std_state: '기체', flammable: 0, toxic: 0, gas_group: '해당없음', temp_class: '해당없음', gas_class: '불활성' },
+    { fluid_code: 'TEST-NH3', name_ko: '암모니아 [TEST]', name_en: 'Ammonia', formula: 'NH3', std_state: '기체', flammable: 1, toxic: 1, oxidizing: 0, gas_group: 'IIA', temp_class: 'T1', chem_class: '사고대비물질(TEST)', gas_class: '가연성,독성,특정고압가스(TEST)' },
+    { fluid_code: 'TEST-H2', name_ko: '수소 [TEST]', name_en: 'Hydrogen', formula: 'H2', std_state: '기체', flammable: 1, toxic: 0, oxidizing: 0, gas_group: 'IIC', temp_class: 'T1', gas_class: '가연성,특정고압가스(TEST)' },
+    { fluid_code: 'TEST-NG', name_ko: '도시가스(천연가스) [TEST]', name_en: 'Natural Gas', formula: 'CH4', std_state: '기체', flammable: 1, toxic: 0, oxidizing: 0, gas_group: 'IIA', temp_class: 'T1', gas_class: '가연성' },
+    { fluid_code: 'TEST-N2', name_ko: '질소 [TEST]', name_en: 'Nitrogen', formula: 'N2', std_state: '기체', flammable: 0, toxic: 0, oxidizing: 0, gas_group: '해당없음', temp_class: '해당없음', gas_class: '불활성' },
   ],
   EQUIPMENT_DB: [
     { equip_type_code: 'TEST-TANK', name_ko: '저장탱크 [TEST]', category: '저장탱크', capacity_unit: 'm3', is_pressure_vessel: 1 },
@@ -41,12 +43,18 @@ export const TEST_DATA = {
   PIPING_DB: [
     { pipe_type_code: 'TEST-PIPE-PROC', name_ko: '공정배관 [TEST]', service: '공정배관' },
     { pipe_type_code: 'TEST-PIPE-SUP', name_ko: '공급배관 [TEST]', service: '공급배관' },
+    { pipe_type_code: 'TEST-PIPE-UTIL', name_ko: '유틸리티배관 [TEST]', service: '유틸리티' },
   ],
   FACILITY_MASTER: [
     { facility_code: 'TEST-FAC-STORE', name: '저장시설 [TEST]', ...L('TEST-LAW-GAS') },
     { facility_code: 'TEST-FAC-MFG', name: '제조시설 [TEST]', ...L('TEST-LAW-GAS') },
     { facility_code: 'TEST-FAC-USE', name: '사용시설 [TEST]', ...L('TEST-LAW-GAS') },
-    { facility_code: 'TEST-FAC-SUP', name: '공급시설 [TEST]', ...L('TEST-LAW-GAS') },
+    { facility_code: 'TEST-FAC-SUP', name: '공급시설 [TEST]', ...L('TEST-LAW-CITY') },
+  ],
+  HOLIDAY: [
+    { holiday_date: '2027-04-12', name: '[TEST] 가상 휴일 A (실제 공휴일 아님)' },
+    { holiday_date: '2027-06-07', name: '[TEST] 가상 휴일 B (실제 공휴일 아님)' },
+    { holiday_date: '2027-08-16', name: '[TEST] 가상 휴일 C (실제 공휴일 아님)' },
   ],
   PERMIT_MASTER: [
     { permit_code: 'TEST-P-KGS', permit_name: '[TEST] 기술검토 (가상)', permit_type: '기술검토', category: '고압가스', ...L('TEST-LAW-STD'), authority_code: 'TEST-AUTH-INSP', application_unit: 'FACILITY', applicant: '사업자' },
@@ -54,6 +62,10 @@ export const TEST_DATA = {
     { permit_code: 'TEST-P-GAS-STORE', permit_name: '[TEST] 고압가스 저장소 설치허가 (가상)', permit_type: '허가', category: '고압가스', ...L('TEST-LAW-GAS'), authority_code: 'TEST-AUTH-CITY', application_unit: 'FACILITY', applicant: '사업자' },
     { permit_code: 'TEST-P-GAS-USE', permit_name: '[TEST] 특정고압가스 사용신고 (가상)', permit_type: '신고', category: '고압가스', ...L('TEST-LAW-GAS'), authority_code: 'TEST-AUTH-CITY', application_unit: 'SITE', applicant: '사용자' },
     { permit_code: 'TEST-P-GAS-CHG', permit_name: '[TEST] 고압가스 변경허가 (가상)', permit_type: '허가', category: '고압가스', ...L('TEST-LAW-GAS'), authority_code: 'TEST-AUTH-CITY', application_unit: 'FACILITY' },
+    { permit_code: 'TEST-P-CITY-PLAN', permit_name: '[TEST] 도시가스 배관 공사계획 신고 (가상)', permit_type: '신고', category: '도시가스', ...L('TEST-LAW-CITY'), authority_code: 'TEST-AUTH-CITY', application_unit: 'WORK_PACKAGE', applicant: '공급자' },
+    { permit_code: 'TEST-P-CITY-CHG', permit_name: '[TEST] 도시가스 공사계획 변경신고 (가상)', permit_type: '신고', category: '도시가스', ...L('TEST-LAW-CITY'), authority_code: 'TEST-AUTH-CITY', application_unit: 'WORK_PACKAGE' },
+    { permit_code: 'TEST-P-H2-STORE', permit_name: '[TEST] 수소 저장설비 설치 신고 (가상)', permit_type: '신고', category: '수소', ...L('TEST-LAW-H2'), authority_code: 'TEST-AUTH-CITY', application_unit: 'FACILITY', applicant: '사업자' },
+    { permit_code: 'TEST-P-H2-CHG', permit_name: '[TEST] 수소 저장설비 변경신고 (가상)', permit_type: '신고', category: '수소', ...L('TEST-LAW-H2'), authority_code: 'TEST-AUTH-CITY', application_unit: 'FACILITY' },
     { permit_code: 'TEST-P-CHEM-PLAN', permit_name: '[TEST] 화학사고 예방계획서 제출·심사 (가상)', permit_type: '심사', category: '화학물질', ...L('TEST-LAW-CHEM'), authority_code: 'TEST-AUTH-ENV', application_unit: 'SITE' },
     { permit_code: 'TEST-P-CHEM-INSP', permit_name: '[TEST] 화학물질 취급시설 설치검사 (가상)', permit_type: '검사', category: '화학물질', ...L('TEST-LAW-CHEM'), authority_code: 'TEST-AUTH-ENV', application_unit: 'SITE' },
     { permit_code: 'TEST-P-PSM', permit_name: '[TEST] 공정안전보고서 제출·심사 (가상)', permit_type: '심사', category: '산업안전', ...L('TEST-LAW-SAFE'), authority_code: 'TEST-AUTH-LABOR', application_unit: 'SITE' },
@@ -61,25 +73,37 @@ export const TEST_DATA = {
     { permit_code: 'TEST-P-ROAD', permit_name: '[TEST] 도로 굴착·점용 허가 (가상)', permit_type: '허가', category: '도로', ...L('TEST-LAW-ROAD'), authority_code: 'TEST-AUTH-CITY', application_unit: 'WORK_PACKAGE' },
   ],
   PERMIT_APPLICABILITY: [
-    { rule_id: 'TEST-R-KGS', permit_code: 'TEST-P-KGS', target_kind: 'ANY', eval_scope: 'FACILITY', aggregate_basis: 'SUM_BY_FLUID', condition: "agg.max_design_pressure >= 1 and (fluid.flammable or fluid.toxic)", result: '적용 대상', reason_text: '[TEST] 가연성/독성 가스 설계압력 1 MPa 이상 시설 (가상 조건)', ...L('TEST-LAW-STD') },
+    // 암모니아 취급설비 (시설·사업장 합산, 농도, 독성)
+    { rule_id: 'TEST-R-KGS', permit_code: 'TEST-P-KGS', target_kind: 'ANY', eval_scope: 'FACILITY', aggregate_basis: 'SUM_BY_FLUID', condition: 'agg.max_design_pressure >= 1 and (fluid.flammable or fluid.toxic)', result: '적용 대상', reason_text: '[TEST] 가연성·독성 가스 설계압력 1 MPa 이상 시설 (가상 조건)', ...L('TEST-LAW-STD') },
     { rule_id: 'TEST-R-MFG', permit_code: 'TEST-P-GAS-MFG', target_kind: 'ANY', eval_scope: 'FACILITY', aggregate_basis: 'SUM_BY_FLUID', condition: "agg.roles contains '제조' and agg.max_design_pressure >= 1", result: '적용 대상', reason_text: '[TEST] 1 MPa 이상 가스 제조시설 (가상 조건)', ...L('TEST-LAW-GAS') },
-    { rule_id: 'TEST-R-STORE', permit_code: 'TEST-P-GAS-STORE', target_kind: 'EQUIPMENT', eval_scope: 'FACILITY', aggregate_basis: 'SUM_BY_FLUID', condition: "agg.roles contains '저장' and agg.storage_kg >= 1000 and (fluid.flammable or fluid.toxic)", result: '적용 대상', reason_text: '[TEST] 시설 단위 동일 가스 합산 저장량 1,000 kg 이상 (가상 기준)', ...L('TEST-LAW-GAS') },
-    { rule_id: 'TEST-R-USE', permit_code: 'TEST-P-GAS-USE', target_kind: 'EQUIPMENT', eval_scope: 'SITE', aggregate_basis: 'SUM_BY_FLUID', condition: "agg.roles contains '사용' and fluid.gas_class contains '특정고압가스' and agg.storage_kg >= 100", result: '적용 대상', reason_text: '[TEST] 사업장 합산 특정고압가스 저장량 100 kg 이상 사용 (가상 기준)', ...L('TEST-LAW-GAS') },
-    { rule_id: 'TEST-R-CHEM', permit_code: 'TEST-P-CHEM-PLAN', target_kind: 'EQUIPMENT', eval_scope: 'SITE', aggregate_basis: 'SUM_BY_FLUID', condition: "fluid.chem_class contains '사고대비물질' and agg.storage_kg >= 10000", result: '적용 대상', reason_text: '[TEST] 사업장 합산 사고대비물질 10 ton 이상 (가상 기준)', ...L('TEST-LAW-CHEM') },
-    { rule_id: 'TEST-R-CHEM-I', permit_code: 'TEST-P-CHEM-INSP', target_kind: 'EQUIPMENT', eval_scope: 'SITE', aggregate_basis: 'SUM_BY_FLUID', condition: "fluid.chem_class contains '사고대비물질' and agg.storage_kg >= 10000", result: '적용 대상', reason_text: '[TEST] 사고대비물질 취급시설 신설 (가상 기준)', ...L('TEST-LAW-CHEM') },
-    { rule_id: 'TEST-R-PSM', permit_code: 'TEST-P-PSM', target_kind: 'EQUIPMENT', eval_scope: 'SITE', aggregate_basis: 'SUM_BY_FLUID', condition: "fluid.toxic and agg.storage_kg >= 20000", result: '적용 대상', reason_text: '[TEST] 독성물질 사업장 합산 20 ton 이상 (가상 기준)', ...L('TEST-LAW-SAFE') },
+    { rule_id: 'TEST-R-STORE', permit_code: 'TEST-P-GAS-STORE', target_kind: 'EQUIPMENT', eval_scope: 'FACILITY', aggregate_basis: 'SUM_BY_FLUID', condition: "agg.roles contains '저장' and agg.storage_kg >= 1000 and fluid.toxic", result: '적용 대상', reason_text: '[TEST] 시설 단위 동일 독성가스 합산 저장량 1,000 kg 이상 (가상 기준)', ...L('TEST-LAW-GAS') },
+    { rule_id: 'TEST-R-USE', permit_code: 'TEST-P-GAS-USE', target_kind: 'EQUIPMENT', eval_scope: 'SITE', aggregate_basis: 'SUM_BY_FLUID', condition: "agg.roles contains '사용' and fluid.gas_class contains '특정고압가스(TEST)' and agg.storage_kg >= 100", result: '적용 대상', reason_text: '[TEST] 사업장 합산 특정고압가스 저장량 100 kg 이상 사용 (가상 기준)', ...L('TEST-LAW-GAS') },
+    { rule_id: 'TEST-R-CHEM', permit_code: 'TEST-P-CHEM-PLAN', target_kind: 'EQUIPMENT', eval_scope: 'SITE', aggregate_basis: 'SUM_BY_FLUID', condition: "fluid.chem_class contains '사고대비물질(TEST)' and agg.max_concentration >= 25 and agg.storage_kg >= 10000", result: '적용 대상', reason_text: '[TEST] 농도 25 wt% 이상 사고대비물질 사업장 합산 10 ton 이상 (가상 기준)', ...L('TEST-LAW-CHEM') },
+    { rule_id: 'TEST-R-CHEM-I', permit_code: 'TEST-P-CHEM-INSP', target_kind: 'EQUIPMENT', eval_scope: 'SITE', aggregate_basis: 'SUM_BY_FLUID', condition: "fluid.chem_class contains '사고대비물질(TEST)' and agg.max_concentration >= 25 and agg.storage_kg >= 10000", result: '적용 대상', reason_text: '[TEST] 사고대비물질 취급시설 신설 (가상 기준)', ...L('TEST-LAW-CHEM') },
+    { rule_id: 'TEST-R-PSM', permit_code: 'TEST-P-PSM', target_kind: 'EQUIPMENT', eval_scope: 'SITE', aggregate_basis: 'SUM_BY_FLUID', condition: 'fluid.toxic and agg.storage_kg >= 20000', result: '적용 대상', reason_text: '[TEST] 독성물질 사업장 합산 20 ton 이상 (가상 기준)', ...L('TEST-LAW-SAFE') },
+    // 수소 저장설비
+    { rule_id: 'TEST-R-H2', permit_code: 'TEST-P-H2-STORE', target_kind: 'EQUIPMENT', eval_scope: 'FACILITY', aggregate_basis: 'SUM_BY_FLUID', condition: "fluid.code == 'TEST-H2' and agg.roles contains '저장' and agg.storage_kg >= 100", result: '적용 대상', reason_text: '[TEST] 시설 단위 수소 합산 저장량 100 kg 이상 (가상 기준)', ...L('TEST-LAW-H2') },
     { rule_id: 'TEST-R-PSM-H2', permit_code: 'TEST-P-PSM', target_kind: 'EQUIPMENT', eval_scope: 'SITE', aggregate_basis: 'SUM_BY_FLUID', condition: "fluid.code == 'TEST-H2' and agg.storage_kg >= 5000", result: '전문 검토 필요', reason_text: '[TEST] 수소 합산량 기준 검토 (가상)', ...L('TEST-LAW-SAFE') },
     { rule_id: 'TEST-R-PV', permit_code: 'TEST-P-PV', target_kind: 'EQUIPMENT', eval_scope: 'ASSET', aggregate_basis: 'NONE', condition: 'asset.equip.is_pressure_vessel and asset.design_pressure >= 0.2', result: '적용 대상', reason_text: '[TEST] 설계압력 0.2 MPa 이상 압력용기 (가상 기준)', ...L('TEST-LAW-SAFE') },
+    // 도시가스 지하 매설배관
+    { rule_id: 'TEST-R-CITY', permit_code: 'TEST-P-CITY-PLAN', target_kind: 'LINE', eval_scope: 'ASSET', aggregate_basis: 'NONE', condition: "fluid.code == 'TEST-NG' and asset.pipe_install == '지하매설' and asset.design_pressure < 1", result: '적용 대상', reason_text: '[TEST] 설계압력 1 MPa 미만 도시가스 지하매설 배관 (가상 조건)', ...L('TEST-LAW-CITY') },
+    { rule_id: 'TEST-R-CITY-HP', permit_code: 'TEST-P-CITY-PLAN', target_kind: 'LINE', eval_scope: 'ASSET', aggregate_basis: 'NONE', condition: "fluid.code == 'TEST-NG' and asset.design_pressure >= 1", result: '관할기관 협의 필요', reason_text: '[TEST] 설계압력 1 MPa 이상 도시가스 배관 — 관할기관 협의 (가상 조건)', ...L('TEST-LAW-CITY') },
     { rule_id: 'TEST-R-ROAD', permit_code: 'TEST-P-ROAD', target_kind: 'LINE', eval_scope: 'ASSET', aggregate_basis: 'NONE', condition: "asset.pipe_install == '지하매설' and asset.inside_site == false", result: '적용 대상', reason_text: '[TEST] 사업소 밖 도로 하부 매설배관 (가상 조건)', ...L('TEST-LAW-ROAD') },
   ],
   PERMIT_EXEMPTION: [
     { exemption_id: 'TEST-X-PV', permit_code: 'TEST-P-PV', condition: 'asset.capacity < 0.04', result: '면제', reason_text: '[TEST] 내용적 0.04 m3 미만 소형 용기 (가상 면제조건)', ...L('TEST-LAW-SAFE') },
+    { exemption_id: 'TEST-X-CITY', permit_code: 'TEST-P-CITY-PLAN', condition: 'asset.length_m < 1', result: '적용 제외', reason_text: '[TEST] 길이 1 m 미만 배관 교체 (가상 제외조건)', ...L('TEST-LAW-CITY') },
+    { exemption_id: 'TEST-X-CHEM', permit_code: 'TEST-P-CHEM-PLAN', condition: 'agg.max_concentration < 1', result: '적용 제외', reason_text: '[TEST] 1 wt% 미만 희석 혼합물 (가상 제외조건)', ...L('TEST-LAW-CHEM') },
   ],
   PERMIT_CHANGE_RULE: [
     { change_rule_id: 'TEST-C-MFG', base_permit_code: 'TEST-P-GAS-MFG', change_permit_code: 'TEST-P-GAS-CHG', condition: "asset.change_type in ['증설','변경','개조'] and project.existing_permit_codes contains 'TEST-P-GAS-MFG'", description: '[TEST] 기존 제조허가 시설의 증설·변경 (가상 조건)', ...L('TEST-LAW-GAS') },
+    { change_rule_id: 'TEST-C-CITY', base_permit_code: 'TEST-P-CITY-PLAN', change_permit_code: 'TEST-P-CITY-CHG', condition: "fluid.code == 'TEST-NG' and asset.change_type in ['변경','이설']", description: '[TEST] 도시가스 배관 경로 변경·이설 (가상 조건)', ...L('TEST-LAW-CITY') },
+    { change_rule_id: 'TEST-C-H2', base_permit_code: 'TEST-P-H2-STORE', change_permit_code: 'TEST-P-H2-CHG', condition: "fluid.code == 'TEST-H2' and asset.change_type in ['증설','변경'] and asset.existing_permit_codes contains 'TEST-P-H2-STORE'", description: '[TEST] 신고된 수소 저장설비 증설 (가상 조건)', ...L('TEST-LAW-H2') },
   ],
   PERMIT_DEEMED_APPROVAL: [
     { deemed_id: 'TEST-D-STORE', host_permit_code: 'TEST-P-GAS-MFG', deemed_permit_code: 'TEST-P-GAS-STORE', condition: '', needs_consultation: 1, description: '[TEST] 제조허가 시 동일 시설 저장소 허가 의제 가능 (가상 규정)', ...L('TEST-LAW-GAS') },
+    { deemed_id: 'TEST-D-ROAD', host_permit_code: 'TEST-P-CITY-PLAN', deemed_permit_code: 'TEST-P-ROAD', condition: 'project.industrial_complex == true', needs_consultation: 1, description: '[TEST] 산업단지 내 공사계획 신고 시 도로점용 협의 의제 (가상 규정)', ...L('TEST-LAW-CITY') },
+    { deemed_id: 'TEST-D-CHEM', host_permit_code: 'TEST-P-PSM', deemed_permit_code: 'TEST-P-CHEM-PLAN', condition: 'project.industrial_complex == false', needs_consultation: 0, description: '[TEST] 산업단지 외 사업장 PSM 제출 시 예방계획서 의제 (가상 규정 — 샘플 프로젝트는 조건 불충족)', ...L('TEST-LAW-SAFE') },
   ],
   PERMIT_DEADLINE: [
     { deadline_id: 'TEST-DL-KGS', permit_code: 'TEST-P-KGS', milestone: 'START', offset_days: 60, direction: 'BEFORE', day_type: 'CALENDAR', requirement_kind: 'APPROVE', ...L('TEST-LAW-STD') },
@@ -87,6 +111,9 @@ export const TEST_DATA = {
     { deadline_id: 'TEST-DL-MFG2', permit_code: 'TEST-P-GAS-MFG', milestone: 'PRIOR_APPROVAL', prior_permit_code: 'TEST-P-KGS', offset_days: 0, direction: 'AFTER', day_type: 'CALENDAR', requirement_kind: 'SUBMIT', ...L('TEST-LAW-GAS-R') },
     { deadline_id: 'TEST-DL-STORE', permit_code: 'TEST-P-GAS-STORE', milestone: 'START', offset_days: 0, direction: 'BEFORE', day_type: 'CALENDAR', requirement_kind: 'APPROVE', ...L('TEST-LAW-GAS-R') },
     { deadline_id: 'TEST-DL-USE', permit_code: 'TEST-P-GAS-USE', milestone: 'USE_START', offset_days: 7, direction: 'BEFORE', day_type: 'BUSINESS', requirement_kind: 'SUBMIT', ...L('TEST-LAW-GAS-R') },
+    { deadline_id: 'TEST-DL-CITY', permit_code: 'TEST-P-CITY-PLAN', milestone: 'START', offset_days: 7, direction: 'BEFORE', day_type: 'BUSINESS', requirement_kind: 'SUBMIT', ...L('TEST-LAW-CITY') },
+    { deadline_id: 'TEST-DL-CITYCHG', permit_code: 'TEST-P-CITY-CHG', milestone: 'CHANGE_EVENT', offset_days: 0, direction: 'BEFORE', day_type: 'CALENDAR', requirement_kind: 'SUBMIT', ...L('TEST-LAW-CITY') },
+    { deadline_id: 'TEST-DL-H2', permit_code: 'TEST-P-H2-STORE', milestone: 'INSTALLATION', offset_days: 14, direction: 'BEFORE', day_type: 'CALENDAR', requirement_kind: 'APPROVE', ...L('TEST-LAW-H2') },
     { deadline_id: 'TEST-DL-CHEM', permit_code: 'TEST-P-CHEM-PLAN', milestone: 'START', offset_days: 30, direction: 'BEFORE', day_type: 'CALENDAR', requirement_kind: 'SUBMIT', ...L('TEST-LAW-CHEM') },
     { deadline_id: 'TEST-DL-CHEMI', permit_code: 'TEST-P-CHEM-INSP', milestone: 'USE_START', offset_days: 0, direction: 'BEFORE', day_type: 'CALENDAR', requirement_kind: 'APPROVE', ...L('TEST-LAW-CHEM') },
     { deadline_id: 'TEST-DL-PSM', permit_code: 'TEST-P-PSM', milestone: 'START', offset_days: 30, direction: 'BEFORE', day_type: 'CALENDAR', requirement_kind: 'SUBMIT', ...L('TEST-LAW-SAFE') },
@@ -98,6 +125,8 @@ export const TEST_DATA = {
     { proc_id: 'TEST-PT-MFG', permit_code: 'TEST-P-GAS-MFG', processing_days: 20, day_type: 'BUSINESS', ...L('TEST-LAW-GAS-R') },
     { proc_id: 'TEST-PT-STORE', permit_code: 'TEST-P-GAS-STORE', processing_days: 20, day_type: 'BUSINESS', ...L('TEST-LAW-GAS-R') },
     { proc_id: 'TEST-PT-USE', permit_code: 'TEST-P-GAS-USE', processing_days: 5, day_type: 'BUSINESS', ...L('TEST-LAW-GAS-R') },
+    { proc_id: 'TEST-PT-CITY', permit_code: 'TEST-P-CITY-PLAN', processing_days: 7, day_type: 'BUSINESS', ...L('TEST-LAW-CITY') },
+    { proc_id: 'TEST-PT-H2', permit_code: 'TEST-P-H2-STORE', processing_days: 10, day_type: 'BUSINESS', ...L('TEST-LAW-H2') },
     { proc_id: 'TEST-PT-CHEM', permit_code: 'TEST-P-CHEM-PLAN', processing_days: 30, day_type: 'CALENDAR', ...L('TEST-LAW-CHEM') },
     { proc_id: 'TEST-PT-PSM', permit_code: 'TEST-P-PSM', processing_days: 30, day_type: 'CALENDAR', ...L('TEST-LAW-SAFE') },
     { proc_id: 'TEST-PT-PV', permit_code: 'TEST-P-PV', processing_days: 10, day_type: 'BUSINESS', ...L('TEST-LAW-SAFE') },
@@ -108,30 +137,32 @@ export const TEST_DATA = {
     { doc_code: 'TEST-DOC-MFG-02', permit_code: 'TEST-P-GAS-MFG', doc_name: '[TEST] 사업계획서', requirement: '필수', default_dept: '사업관리팀', sort_order: 2 },
     { doc_code: 'TEST-DOC-MFG-03', permit_code: 'TEST-P-GAS-MFG', doc_name: '[TEST] 기술검토 결과서', requirement: '필수', default_dept: '공정설계팀', sort_order: 3 },
     { doc_code: 'TEST-DOC-MFG-04', permit_code: 'TEST-P-GAS-MFG', doc_name: 'P&ID', requirement: '필수', common_doc_type: 'P&ID', default_dept: '공정설계팀', sort_order: 4 },
-    { doc_code: 'TEST-DOC-MFG-05', permit_code: 'TEST-P-GAS-MFG', doc_name: 'Plot Plan', requirement: '필수', common_doc_type: 'Plot Plan', default_dept: '배관설계팀', sort_order: 5 },
-    { doc_code: 'TEST-DOC-MFG-06', permit_code: 'TEST-P-GAS-MFG', doc_name: '[TEST] 독성가스 확산 영향 자료', requirement: '조건부', condition: 'fluid.toxic', requirement_desc: '[TEST] 독성가스 취급 시 제출 (가상 요건)', default_dept: '안전팀', sort_order: 6 },
+    { doc_code: 'TEST-DOC-MFG-05', permit_code: 'TEST-P-GAS-MFG', doc_name: '[TEST] 독성가스 확산 영향 자료', requirement: '조건부', condition: 'fluid.toxic', requirement_desc: '[TEST] 독성가스 취급 시 제출 (가상 요건)', default_dept: '안전팀', sort_order: 5 },
     { doc_code: 'TEST-DOC-KGS-01', permit_code: 'TEST-P-KGS', doc_name: '[TEST] 기술검토 신청서', requirement: '필수', default_dept: '인허가팀', sort_order: 1 },
-    { doc_code: 'TEST-DOC-KGS-02', permit_code: 'TEST-P-KGS', doc_name: 'P&ID', requirement: '필수', common_doc_type: 'P&ID', sort_order: 2 },
-    { doc_code: 'TEST-DOC-KGS-03', permit_code: 'TEST-P-KGS', doc_name: 'Equipment List', requirement: '필수', common_doc_type: 'Equipment List', sort_order: 3 },
-    { doc_code: 'TEST-DOC-KGS-04', permit_code: 'TEST-P-KGS', doc_name: '[TEST] 강도 계산서', requirement: '필수', default_dept: '기계설계팀', sort_order: 4 },
+    { doc_code: 'TEST-DOC-KGS-02', permit_code: 'TEST-P-KGS', doc_name: 'Equipment List', requirement: '필수', common_doc_type: 'Equipment List', sort_order: 2 },
+    { doc_code: 'TEST-DOC-KGS-03', permit_code: 'TEST-P-KGS', doc_name: '[TEST] 강도 계산서', requirement: '필수', default_dept: '기계설계팀', sort_order: 3 },
     { doc_code: 'TEST-DOC-STORE-01', permit_code: 'TEST-P-GAS-STORE', doc_name: '[TEST] 저장소 설치허가 신청서', requirement: '필수', sort_order: 1 },
-    { doc_code: 'TEST-DOC-STORE-02', permit_code: 'TEST-P-GAS-STORE', doc_name: 'Plot Plan', requirement: '필수', common_doc_type: 'Plot Plan', sort_order: 2 },
     { doc_code: 'TEST-DOC-USE-01', permit_code: 'TEST-P-GAS-USE', doc_name: '[TEST] 사용신고서', requirement: '필수', sort_order: 1 },
-    { doc_code: 'TEST-DOC-USE-02', permit_code: 'TEST-P-GAS-USE', doc_name: '[TEST] 사용시설 배치도', requirement: '필수', common_doc_type: 'Layout', sort_order: 2 },
+    { doc_code: 'TEST-DOC-CITY-01', permit_code: 'TEST-P-CITY-PLAN', doc_name: '[TEST] 공사계획 신고서', requirement: '필수', default_dept: '인허가팀', sort_order: 1 },
+    { doc_code: 'TEST-DOC-CITY-02', permit_code: 'TEST-P-CITY-PLAN', doc_name: '[TEST] 배관 평면도', requirement: '필수', common_doc_type: 'Layout', default_dept: '배관설계팀', sort_order: 2 },
+    { doc_code: 'TEST-DOC-CITY-03', permit_code: 'TEST-P-CITY-PLAN', doc_name: '[TEST] 매설 단면도', requirement: '필수', default_dept: '배관설계팀', sort_order: 3 },
+    { doc_code: 'TEST-DOC-CITY-04', permit_code: 'TEST-P-CITY-PLAN', doc_name: '[TEST] 도로관리청 협의 자료', requirement: '조건부', condition: 'asset.inside_site == false', requirement_desc: '[TEST] 사업소 밖 구간이 있을 때 (가상 요건)', sort_order: 4 },
+    { doc_code: 'TEST-DOC-H2-01', permit_code: 'TEST-P-H2-STORE', doc_name: '[TEST] 저장설비 설치 신고서', requirement: '필수', default_dept: '인허가팀', sort_order: 1 },
+    { doc_code: 'TEST-DOC-H2-02', permit_code: 'TEST-P-H2-STORE', doc_name: 'Plot Plan', requirement: '필수', common_doc_type: 'Plot Plan', sort_order: 2 },
+    { doc_code: 'TEST-DOC-H2-03', permit_code: 'TEST-P-H2-STORE', doc_name: '[TEST] 압력용기 검사 서류', requirement: '조건부', condition: 'asset.equip.is_pressure_vessel', sort_order: 3 },
     { doc_code: 'TEST-DOC-CHEM-01', permit_code: 'TEST-P-CHEM-PLAN', doc_name: '[TEST] 예방계획서 본문', requirement: '필수', default_dept: '안전팀', sort_order: 1 },
-    { doc_code: 'TEST-DOC-CHEM-02', permit_code: 'TEST-P-CHEM-PLAN', doc_name: 'Equipment List', requirement: '필수', common_doc_type: 'Equipment List', sort_order: 2 },
     { doc_code: 'TEST-DOC-PSM-01', permit_code: 'TEST-P-PSM', doc_name: '[TEST] 공정안전자료', requirement: '필수', default_dept: '공정설계팀', sort_order: 1 },
-    { doc_code: 'TEST-DOC-PSM-02', permit_code: 'TEST-P-PSM', doc_name: '[TEST] 위험성 평가서', requirement: '필수', default_dept: '안전팀', sort_order: 2 },
-    { doc_code: 'TEST-DOC-PSM-03', permit_code: 'TEST-P-PSM', doc_name: 'P&ID', requirement: '필수', common_doc_type: 'P&ID', sort_order: 3 },
     { doc_code: 'TEST-DOC-PV-01', permit_code: 'TEST-P-PV', doc_name: '[TEST] 설계도면 및 강도계산서', requirement: '필수', default_dept: '기계설계팀', sort_order: 1 },
     { doc_code: 'TEST-DOC-ROAD-01', permit_code: 'TEST-P-ROAD', doc_name: '[TEST] 도로점용 허가 신청서', requirement: '필수', sort_order: 1 },
-    { doc_code: 'TEST-DOC-ROAD-02', permit_code: 'TEST-P-ROAD', doc_name: '[TEST] 굴착 위치도', requirement: '필수', common_doc_type: '위치도', sort_order: 2 },
   ],
   PERMIT_INSPECTION: [
-    { insp_code: 'TEST-I-MFG-MID', permit_code: 'TEST-P-GAS-MFG', insp_name: '[TEST] 중간검사 (매설 전)', insp_kind: '중간검사', insp_class: '법정 검사', condition: "agg.kinds contains 'LINE'", milestone: 'BURIAL', timing_offset_days: 3, timing_direction: 'BEFORE', apply_lead_days: 7, lead_day_type: 'CALENDAR', hold_point: 1, hold_restriction: '[TEST] 중간검사 합격 전 배관 매설 금지 (가상 규정)', inspection_body: 'TEST-AUTH-INSP', next_condition: '[TEST] 합격 후 매설 진행', ...L('TEST-LAW-GAS-R') },
-    { insp_code: 'TEST-I-MFG-PT', permit_code: 'TEST-P-GAS-MFG', insp_name: '[TEST] 내압·기밀시험 입회', insp_kind: '내압시험', insp_class: '법정 시험', milestone: 'PRESSURE_TEST', timing_offset_days: 0, timing_direction: 'BEFORE', apply_lead_days: 5, lead_day_type: 'BUSINESS', inspection_body: 'TEST-AUTH-INSP', ...L('TEST-LAW-STD') },
     { insp_code: 'TEST-I-MFG-FIN', permit_code: 'TEST-P-GAS-MFG', insp_name: '[TEST] 완성검사', insp_kind: '완성검사', insp_class: '법정 검사', milestone: 'COMPLETION', timing_offset_days: 7, timing_direction: 'AFTER', apply_lead_days: 10, lead_day_type: 'CALENDAR', hold_point: 1, hold_restriction: '[TEST] 완성검사 합격 전 사용 개시 금지 (가상 규정)', inspection_body: 'TEST-AUTH-INSP', prep_items: '[TEST] 시험성적서, 비파괴검사 결과', ...L('TEST-LAW-GAS-R') },
-    { insp_code: 'TEST-I-MFG-REG', permit_code: 'TEST-P-GAS-MFG', insp_name: '[TEST] 정기검사', insp_kind: '정기검사', insp_class: '법정 검사', inspection_body: 'TEST-AUTH-INSP', ...L('TEST-LAW-GAS-R') },
+    { insp_code: 'TEST-I-MFG-PT', permit_code: 'TEST-P-GAS-MFG', insp_name: '[TEST] 내압·기밀시험 입회', insp_kind: '내압시험', insp_class: '법정 시험', milestone: 'PRESSURE_TEST', timing_offset_days: 0, timing_direction: 'BEFORE', apply_lead_days: 5, lead_day_type: 'BUSINESS', inspection_body: 'TEST-AUTH-INSP', ...L('TEST-LAW-STD') },
+    { insp_code: 'TEST-I-MFG-REG', permit_code: 'TEST-P-GAS-MFG', insp_name: '[TEST] 정기검사 (기준 공정 미등록 예시)', insp_kind: '정기검사', insp_class: '법정 검사', inspection_body: 'TEST-AUTH-INSP', ...L('TEST-LAW-GAS-R') },
+    { insp_code: 'TEST-I-CITY-MID', permit_code: 'TEST-P-CITY-PLAN', insp_name: '[TEST] 중간검사 (매설 전)', insp_kind: '중간검사', insp_class: '법정 검사', milestone: 'BURIAL', timing_offset_days: 2, timing_direction: 'BEFORE', apply_lead_days: 7, lead_day_type: 'CALENDAR', hold_point: 1, hold_restriction: '[TEST] 중간검사 합격 전 배관 매설 금지 (가상 규정)', inspection_body: 'TEST-AUTH-INSP', next_condition: '[TEST] 합격 후 되메우기 진행', ...L('TEST-LAW-CITY') },
+    { insp_code: 'TEST-I-CITY-SV', permit_code: 'TEST-P-CITY-PLAN', insp_name: '[TEST] 시공감리 (용접부)', insp_kind: '시공감리', insp_class: '법정 검사', milestone: 'WELDING', timing_offset_days: 0, timing_direction: 'AFTER', inspection_body: 'TEST-AUTH-INSP', ...L('TEST-LAW-CITY') },
+    { insp_code: 'TEST-I-CITY-FIN', permit_code: 'TEST-P-CITY-PLAN', insp_name: '[TEST] 완성검사 (사용 전)', insp_kind: '완성검사', insp_class: '법정 검사', milestone: 'COMPLETION', timing_offset_days: 5, timing_direction: 'AFTER', apply_lead_days: 10, lead_day_type: 'CALENDAR', hold_point: 1, hold_restriction: '[TEST] 완성검사 합격 전 가스 공급 금지 (가상 규정)', inspection_body: 'TEST-AUTH-INSP', ...L('TEST-LAW-CITY') },
+    { insp_code: 'TEST-I-H2-FIN', permit_code: 'TEST-P-H2-STORE', insp_name: '[TEST] 수소 저장설비 완성검사', insp_kind: '완성검사', insp_class: '법정 검사', milestone: 'USE_START', timing_offset_days: 10, timing_direction: 'BEFORE', apply_lead_days: 7, lead_day_type: 'BUSINESS', hold_point: 1, hold_restriction: '[TEST] 사용 개시 전 완성검사 합격 필요 (가상 규정)', inspection_body: 'TEST-AUTH-INSP', ...L('TEST-LAW-H2') },
     { insp_code: 'TEST-I-CHEM', permit_code: 'TEST-P-CHEM-INSP', insp_name: '[TEST] 취급시설 설치검사', insp_kind: '설치검사', insp_class: '법정 검사', milestone: 'COMPLETION', timing_offset_days: 5, timing_direction: 'AFTER', apply_lead_days: 14, lead_day_type: 'CALENDAR', hold_point: 1, hold_restriction: '[TEST] 검사 전 가동 금지 (가상 규정)', ...L('TEST-LAW-CHEM') },
     { insp_code: 'TEST-I-PV-FAB', permit_code: 'TEST-P-PV', insp_name: '[TEST] 제작검사', insp_kind: '제작검사', insp_class: '법정 검사', milestone: 'FABRICATION', timing_offset_days: 14, timing_direction: 'AFTER', apply_lead_days: 7, lead_day_type: 'BUSINESS', ...L('TEST-LAW-SAFE') },
     { insp_code: 'TEST-I-QC', permit_code: 'TEST-P-PV', insp_name: '[TEST] 발주처 입회검사 (FAT)', insp_kind: '기타 법정 검사', insp_class: '발주처 검사', milestone: 'DELIVERY', timing_offset_days: 7, timing_direction: 'BEFORE' },
@@ -139,30 +170,57 @@ export const TEST_DATA = {
   PERMIT_SEQUENCE: [
     { seq_id: 'TEST-S-1', pred_type: 'PERMIT', pred_code: 'TEST-P-KGS', succ_type: 'PERMIT', succ_code: 'TEST-P-GAS-MFG', relation: 'LEGAL', lag_days: 0, relation_desc: '[TEST] 기술검토 완료 후 허가 신청 (가상)', ...L('TEST-LAW-GAS-R') },
     { seq_id: 'TEST-S-2', pred_type: 'PERMIT', pred_code: 'TEST-P-GAS-MFG', succ_type: 'MILESTONE', succ_code: 'START', relation: 'LEGAL', lag_days: 0, relation_desc: '[TEST] 허가 완료 후 착공 (가상)', ...L('TEST-LAW-GAS') },
-    { seq_id: 'TEST-S-3', pred_type: 'INSPECTION', pred_code: 'TEST-I-MFG-MID', succ_type: 'MILESTONE', succ_code: 'BURIAL', relation: 'LEGAL', lag_days: 0, relation_desc: '[TEST] 중간검사 완료 후 매설 (가상)', ...L('TEST-LAW-GAS-R') },
-    { seq_id: 'TEST-S-4', pred_type: 'MILESTONE', pred_code: 'PRESSURE_TEST', succ_type: 'INSPECTION', succ_code: 'TEST-I-MFG-FIN', relation: 'LEGAL', lag_days: 0, relation_desc: '[TEST] 시험 완료 후 완성검사 (가상)' },
-    { seq_id: 'TEST-S-5', pred_type: 'INSPECTION', pred_code: 'TEST-I-MFG-FIN', succ_type: 'MILESTONE', succ_code: 'USE_START', relation: 'LEGAL', lag_days: 0, relation_desc: '[TEST] 완성검사 후 사용 개시 (가상)', ...L('TEST-LAW-GAS') },
-    { seq_id: 'TEST-S-6', pred_type: 'PERMIT', pred_code: 'TEST-P-CHEM-PLAN', succ_type: 'PERMIT', succ_code: 'TEST-P-PSM', relation: 'INTERNAL', lag_days: 7, relation_desc: '[TEST] 사내 업무 순서: 예방계획서 작성 후 PSM 착수 (내부 기준)' },
+    { seq_id: 'TEST-S-3', pred_type: 'INSPECTION', pred_code: 'TEST-I-CITY-MID', succ_type: 'MILESTONE', succ_code: 'BURIAL', relation: 'LEGAL', lag_days: 0, relation_desc: '[TEST] 중간검사 완료 후 매설 (가상)', ...L('TEST-LAW-CITY') },
+    { seq_id: 'TEST-S-4', pred_type: 'MILESTONE', pred_code: 'PRESSURE_TEST', succ_type: 'INSPECTION', succ_code: 'TEST-I-CITY-FIN', relation: 'LEGAL', lag_days: 0, relation_desc: '[TEST] 내압시험 완료 후 완성검사 (가상)' },
+    { seq_id: 'TEST-S-5', pred_type: 'INSPECTION', pred_code: 'TEST-I-CITY-FIN', succ_type: 'MILESTONE', succ_code: 'USE_START', relation: 'LEGAL', lag_days: 0, relation_desc: '[TEST] 완성검사 후 사용 개시 (가상)', ...L('TEST-LAW-CITY') },
+    { seq_id: 'TEST-S-6', pred_type: 'INSPECTION', pred_code: 'TEST-I-H2-FIN', succ_type: 'MILESTONE', succ_code: 'USE_START', relation: 'LEGAL', lag_days: 0, relation_desc: '[TEST] 완성검사 후 사용 개시 (가상)', ...L('TEST-LAW-H2') },
+    { seq_id: 'TEST-S-7', pred_type: 'PERMIT', pred_code: 'TEST-P-CHEM-PLAN', succ_type: 'PERMIT', succ_code: 'TEST-P-PSM', relation: 'INTERNAL', lag_days: 7, relation_desc: '[TEST] 사내 업무 순서: 예방계획서 작성 후 PSM 착수 (내부 기준)' },
   ],
   DESIGN_REQ_DB: [
-    { req_id: 'TEST-DR-SD-01', category: '법정 안전거리', title: '[TEST] 저장설비 보호시설 안전거리', target_kind: 'EQUIPMENT', condition: "(fluid.flammable or fluid.toxic) and asset.roles contains '저장'", requirement_text: '[TEST] 저장량에 따른 보호시설까지 최소 안전거리 확보 (가상 산식: max(10, 저장량 ton × 1.2))', value_type: 'MIN', value_expr: 'max(10, asset.storage_kg / 1000 * 1.2)', value_unit: 'm', ...L('TEST-LAW-STD') },
+    // 안전거리 · 이격거리
+    { req_id: 'TEST-DR-SD-01', category: '법정 안전거리', title: '[TEST] 저장설비 보호시설 안전거리 (구간별 계산)', target_kind: 'EQUIPMENT', condition: "(fluid.flammable or fluid.toxic) and asset.roles contains '저장'", requirement_text: '[TEST] 저장량 구간별 보호시설까지 최소 안전거리 (가상 산식)', value_type: 'MIN', value_expr: 'if(asset.storage_kg < 1000, 8, if(asset.storage_kg < 10000, 12, round(12 + 4 * cbrt(asset.storage_kg / 10000), 1)))', value_unit: 'm', ...L('TEST-LAW-STD') },
+    { req_id: 'TEST-DR-SD-02', category: '법정 안전거리', title: '[TEST] 수소 저장설비 안전거리 (압력 구간)', target_kind: 'EQUIPMENT', condition: "fluid.code == 'TEST-H2' and asset.roles contains '저장'", requirement_text: '[TEST] 설계압력 10 MPa 이상 15 m, 미만 10 m (가상 값)', value_type: 'MIN', value_expr: 'if(asset.design_pressure >= 10, 15, 10)', value_unit: 'm', ...L('TEST-LAW-H2') },
     { req_id: 'TEST-DR-SP-01', category: '설비 이격거리', title: '[TEST] 가연성 설비 간 이격거리', target_kind: 'EQUIPMENT', condition: 'fluid.flammable', requirement_text: '[TEST] 가연성 가스 설비 상호 간 최소 이격 (가상 값)', value_type: 'MIN', value: 3, value_unit: 'm', ...L('TEST-LAW-STD') },
-    { req_id: 'TEST-DR-EX-01', category: '방폭', title: '[TEST] 위험장소 구분 적용', target_kind: 'ANY', condition: 'fluid.flammable', requirement_text: '[TEST] 가연성 가스 취급 구역 위험장소 구분 및 방폭 적용 (가상)', value_type: 'TEXT', ...L('TEST-LAW-STD') },
-    { req_id: 'TEST-DR-EX-02', category: '방폭기기 선정', title: '[TEST] 방폭기기 그룹/온도등급', target_kind: 'ANY', condition: 'fluid.flammable and exists(fluid.gas_group)', requirement_text: '[TEST] 유체 가스그룹·온도등급 이상의 방폭기기 선정 (가상)', value_type: 'TEXT', ...L('TEST-LAW-STD') },
-    { req_id: 'TEST-DR-BD-01', category: '매설깊이', title: '[TEST] 매설배관 최소 매설깊이', target_kind: 'LINE', condition: "asset.pipe_install == '지하매설'", requirement_text: '[TEST] 지하매설 배관 최소 매설깊이 (가상 값)', value_type: 'MIN', value: 1.2, value_unit: 'm', ...L('TEST-LAW-STD') },
-    { req_id: 'TEST-DR-BD-02', category: '매설물 이격거리', title: '[TEST] 타 지하매설물 이격거리', target_kind: 'LINE', condition: "asset.pipe_install == '지하매설'", requirement_text: '[TEST] 타 지하매설물과 최소 이격 (가상 값)', value_type: 'MIN', value: 0.3, value_unit: 'm', ...L('TEST-LAW-STD') },
-    { req_id: 'TEST-DR-MT-01', category: '재질 및 구조기준', title: '[TEST] 암모니아 접액부 재질 제한', target_kind: 'ANY', condition: "fluid.code == 'TEST-NH3'", requirement_text: '[TEST] 구리·구리합금 접액부 사용 제한 (가상)', value_type: 'TEXT', ...L('TEST-LAW-STD') },
+    // 방폭
+    { req_id: 'TEST-DR-EX-01', category: '방폭 및 위험장소', title: '[TEST] 위험장소 구분 적용', target_kind: 'ANY', condition: 'fluid.flammable', requirement_text: '[TEST] 가연성 가스 취급 구역 위험장소 구분 및 방폭 적용 (가상)', value_type: 'TEXT', ...L('TEST-LAW-STD') },
+    { req_id: 'TEST-DR-EX-02', category: '방폭 및 위험장소', title: '[TEST] 위험장소 범위 (압력 초과 조건)', target_kind: 'EQUIPMENT', condition: 'fluid.flammable', requirement_text: '[TEST] 설계압력 1 MPa 초과 4.5 m, 이하 3 m (가상 값)', value_type: 'MIN', value_expr: 'if(asset.design_pressure > 1, 4.5, 3)', value_unit: 'm', ...L('TEST-LAW-STD') },
+    { req_id: 'TEST-DR-EX-03', category: '방폭기기 선정', title: '[TEST] 방폭기기 그룹/온도등급', target_kind: 'ANY', condition: 'fluid.flammable and exists(fluid.gas_group)', requirement_text: '[TEST] 유체 가스그룹·온도등급 이상의 방폭기기 선정 (가상)', value_type: 'TEXT', ...L('TEST-LAW-STD') },
+    // 매설
+    { req_id: 'TEST-DR-BD-01', category: '매설깊이', title: '[TEST] 사업소 밖 매설배관 매설깊이', target_kind: 'LINE', condition: "asset.pipe_install == '지하매설' and asset.inside_site == false", requirement_text: '[TEST] 사업소 밖 도로 하부 최소 매설깊이 (가상 값)', value_type: 'MIN', value: 1.2, value_unit: 'm', ...L('TEST-LAW-CITY') },
+    { req_id: 'TEST-DR-BD-02', category: '매설깊이', title: '[TEST] 사업소 내 매설배관 매설깊이', target_kind: 'LINE', condition: "asset.pipe_install == '지하매설' and asset.inside_site == true", requirement_text: '[TEST] 사업소 내 최소 매설깊이 (가상 값)', value_type: 'MIN', value: 0.6, value_unit: 'm', ...L('TEST-LAW-STD') },
+    { req_id: 'TEST-DR-BD-03', category: '지하매설물 이격거리', title: '[TEST] 타 지하매설물 이격거리', target_kind: 'LINE', condition: "asset.pipe_install == '지하매설'", requirement_text: '[TEST] 타 지하매설물과 최소 이격 (가상 값)', value_type: 'MIN', value: 0.3, value_unit: 'm', ...L('TEST-LAW-STD') },
+    // 설치기준
+    { req_id: 'TEST-DR-PI-01', category: '배관 설치기준', title: '[TEST] 가연성 가스 배관 표지', target_kind: 'LINE', condition: 'fluid.flammable', requirement_text: '[TEST] 배관 경로 표지판 설치 (가상)', value_type: 'TEXT', ...L('TEST-LAW-STD') },
+    { req_id: 'TEST-DR-EQ-01', category: '설비 설치기준', title: '[TEST] 저장탱크 기초 및 방류둑', target_kind: 'EQUIPMENT', condition: "asset.type == 'TEST-TANK' and fluid.toxic", requirement_text: '[TEST] 독성가스 저장탱크 방류둑 설치 (가상)', value_type: 'TEXT', ...L('TEST-LAW-STD') },
+    // 재질
+    { req_id: 'TEST-DR-MT-01', category: '재질 및 구조기준', title: '[TEST] 고농도 암모니아 접액부 재질 제한', target_kind: 'ANY', condition: "fluid.code == 'TEST-NH3' and pf.concentration >= 50", requirement_text: '[TEST] 농도 50 wt% 이상 시 구리·구리합금 사용 제한 (가상)', value_type: 'TEXT', ...L('TEST-LAW-STD') },
+    { req_id: 'TEST-DR-MT-02', category: '재질 및 구조기준', title: '[TEST] 수소취성 고려 재질', target_kind: 'ANY', condition: "fluid.code == 'TEST-H2'", requirement_text: '[TEST] 수소취성 저항 재질 선정 (가상)', value_type: 'TEXT', ...L('TEST-LAW-H2') },
+    // 안전장치
     { req_id: 'TEST-DR-SV-01', category: '안전장치', title: '[TEST] 안전밸브 설치', target_kind: 'EQUIPMENT', condition: 'asset.design_pressure >= 1', requirement_text: '[TEST] 설계압력 이하에서 작동하는 안전밸브 설치 (가상)', value_type: 'TEXT', ...L('TEST-LAW-STD') },
-    { req_id: 'TEST-DR-IN-01', category: '설치기준', title: '[TEST] 독성가스 누출검지경보기', target_kind: 'ANY', condition: 'fluid.toxic', requirement_text: '[TEST] 독성가스 누출검지경보기 설치 (가상)', value_type: 'TEXT', ...L('TEST-LAW-STD') },
+    { req_id: 'TEST-DR-SV-02', category: '안전장치', title: '[TEST] 독성가스 누출검지경보기', target_kind: 'ANY', condition: 'fluid.toxic', requirement_text: '[TEST] 독성가스 누출검지경보기 설치 (가상)', value_type: 'TEXT', ...L('TEST-LAW-STD') },
+    // 환기 · 방출
+    { req_id: 'TEST-DR-VT-01', category: '환기 및 방출설비', title: '[TEST] 실내 설치 시 환기설비', target_kind: 'EQUIPMENT', condition: "fluid.flammable and asset.install_env in ['실내', '지하']", requirement_text: '[TEST] 실내·지하 설치 가연성 설비 강제환기 (가상)', value_type: 'TEXT', ...L('TEST-LAW-STD') },
+    { req_id: 'TEST-DR-VT-02', category: '환기 및 방출설비', title: '[TEST] 방출관 높이', target_kind: 'EQUIPMENT', condition: 'asset.equip.is_pressure_vessel and fluid.flammable', requirement_text: '[TEST] 안전밸브 방출관 방출구 높이 (가상 값)', value_type: 'MIN', value: 5, value_unit: 'm', ...L('TEST-LAW-STD') },
+    // 소방 · 전기
+    { req_id: 'TEST-DR-FE-01', category: '소방 및 전기안전', title: '[TEST] 정전기 제거 접지', target_kind: 'EQUIPMENT', condition: 'fluid.flammable', requirement_text: '[TEST] 가연성 가스 설비 접지 (가상)', value_type: 'TEXT', ...L('TEST-LAW-STD') },
+    { req_id: 'TEST-DR-FE-02', category: '소방 및 전기안전', title: '[TEST] 대용량 저장설비 소화설비', target_kind: 'EQUIPMENT', condition: 'asset.storage_kg >= 5000', requirement_text: '[TEST] 저장량 5 ton 이상 살수설비 (가상 값)', value_type: 'TEXT', ...L('TEST-LAW-STD') },
+    // 시험 · 검사
+    { req_id: 'TEST-DR-TI-01', category: '시험 및 검사 기준', title: '[TEST] 내압시험 압력', target_kind: 'ANY', condition: 'exists(asset.design_pressure)', requirement_text: '[TEST] 설계압력 × 1.5 이상 (가상 배수)', value_type: 'MIN', value_expr: 'round(asset.design_pressure * 1.5, 2)', value_unit: 'MPa', ...L('TEST-LAW-STD') },
+    { req_id: 'TEST-DR-TI-02', category: '시험 및 검사 기준', title: '[TEST] 매설배관 용접부 비파괴검사', target_kind: 'LINE', condition: "asset.pipe_install == '지하매설'", requirement_text: '[TEST] 매설 전 용접부 전수 비파괴검사 (가상)', value_type: 'TEXT', ...L('TEST-LAW-STD') },
   ],
   LAW_COVERAGE: [
     { coverage_id: 'TEST-CV-GAS', category: '고압가스', law_id: 'TEST-LAW-GAS', topic: '[TEST] 고압가스 허가·검사', coverage_status: '구축 완료' },
+    { coverage_id: 'TEST-CV-CITY', category: '도시가스', law_id: 'TEST-LAW-CITY', topic: '[TEST] 도시가스 배관 공사', coverage_status: '구축 완료' },
+    { coverage_id: 'TEST-CV-H2', category: '수소', law_id: 'TEST-LAW-H2', topic: '[TEST] 수소 저장설비', coverage_status: '구축 완료' },
     { coverage_id: 'TEST-CV-CHEM', category: '화학물질', law_id: 'TEST-LAW-CHEM', topic: '[TEST] 화학물질 취급시설', coverage_status: '구축 완료' },
     { coverage_id: 'TEST-CV-SAFE', category: '산업안전', law_id: 'TEST-LAW-SAFE', topic: '[TEST] PSM·압력용기', coverage_status: '구축 완료' },
     { coverage_id: 'TEST-CV-ROAD', category: '도로', law_id: 'TEST-LAW-ROAD', topic: '[TEST] 도로 점용·굴착', coverage_status: '구축 완료' },
-    { coverage_id: 'TEST-CV-H2', category: '수소', topic: '[TEST] 수소 전용 법령 절차', trigger_condition: "fluid.code == 'TEST-H2'", coverage_status: '조사 중', gaps: '[TEST] 수소 관련 허가·검사 DB 미구축' },
-    { coverage_id: 'TEST-CV-HAZ', category: '위험물', topic: '[TEST] 위험물 제조소·저장소', trigger_condition: 'fluid.flammable', coverage_status: '미조사' },
-    { coverage_id: 'TEST-CV-CITY', category: '도시가스', topic: '[TEST] 도시가스 공급·사용시설', trigger_condition: "fluid.code == 'TEST-NG'", coverage_status: '미조사' },
+    { coverage_id: 'TEST-CV-HAZ', category: '위험물', topic: '[TEST] 위험물 제조소·저장소 (미조사 예시)', trigger_condition: 'fluid.flammable', coverage_status: '미조사', gaps: '[TEST] 조사 전 — 판정 시 "법령 DB 미구축"으로 표시되는 예시' },
+  ],
+  SOURCE_HISTORY: [
+    { history_id: 'TEST-SH-1', table_name: 'PERMIT_DEADLINE', record_key: 'TEST-DL-MFG', action: '조사', verified_by: '[TEST] 담당자 A', verified_at: '2026-11-01', note: '[TEST] 가상 조사 기록' },
+    { history_id: 'TEST-SH-2', table_name: 'PERMIT_APPLICABILITY', record_key: 'TEST-R-STORE', action: '검증', verified_by: '[TEST] 검토자 B', verified_at: '2026-11-15', note: '[TEST] 가상 검증 기록' },
+    { history_id: 'TEST-SH-3', table_name: 'DESIGN_REQ_DB', record_key: 'TEST-DR-SD-01', action: '수정', verified_by: '[TEST] 담당자 A', verified_at: '2026-11-20', note: '[TEST] 가상 수정 기록' },
   ],
 };
 
@@ -208,11 +266,11 @@ export function createSampleProject(user) {
     pid, '[TEST] 샘플 암모니아·수소 설비 프로젝트', 'TEST-0001', '[TEST] 가상 발주처', '화학 플랜트 (가상)', '[TEST] 가상 산업단지', 1, '신규', '[TEST] 화학제품 제조업',
     '2026-12-01', '2027-01-04', '2027-03-01', '2027-12-31', user.display_name, '⚠ 테스트 데이터 시연용 프로젝트. 날짜는 기능 설명용 가상 예시입니다.', now(), now(), user.username);
     run('INSERT INTO project_members(project_id, user_id, role) VALUES(?,?,?)', pid, user.id, 'OWNER');
-    const F = (uid, code, name, state, op, dp, ot, dt) => Number(run(`INSERT INTO p_fluid(project_id, module, fluid_uid, fluid_code, name, state, pressure_unit, op_pressure, design_pressure, op_temp, design_temp, created_at, updated_at, updated_by)
-      VALUES(?, 'ENG', ?, ?, ?, ?, 'MPa', ?, ?, ?, ?, ?, ?, ?)`, pid, uid, code, name, state, op, dp, ot, dt, now(), now(), user.display_name).lastInsertRowid);
-    const f1 = F('F-001', 'TEST-NH3', '액화 암모니아', '액화가스', 1.2, 1.8, 20, 50);
-    const f2 = F('F-002', 'TEST-H2', '압축 수소', '압축가스', 7.0, 9.5, 25, 60);
-    const f3 = F('F-003', 'TEST-NG', '도시가스', '기체', 0.4, 0.8, 15, 40);
+    const F = (uid, code, name, state, op, dp, ot, dt, conc, mix, comp) => Number(run(`INSERT INTO p_fluid(project_id, module, fluid_uid, fluid_code, name, state, pressure_unit, op_pressure, design_pressure, op_temp, design_temp, concentration, mixture, composition, created_at, updated_at, updated_by)
+      VALUES(?, 'ENG', ?, ?, ?, ?, 'MPa', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, pid, uid, code, name, state, op, dp, ot, dt, conc, mix, comp, now(), now(), user.display_name).lastInsertRowid);
+    const f1 = F('F-001', 'TEST-NH3', '액화 암모니아', '액화가스', 1.2, 1.8, 20, 50, 99.5, 0, null);
+    const f2 = F('F-002', 'TEST-H2', '압축 수소', '압축가스', 7.0, 9.5, 25, 60, 99.99, 0, null);
+    const f3 = F('F-003', 'TEST-NG', '도시가스', '기체', 0.4, 0.8, 15, 40, null, 1, 'CH4 90%, C2H6 6%, 기타 4% (TEST 가상 조성)');
     for (let i = 1; i <= 3; i++) nextCode(`${pid}:ENG`, 'F', 3);
     const A = (o) => {
       const cols = Object.keys(o);
@@ -220,7 +278,7 @@ export function createSampleProject(user) {
     };
     A({ asset_kind: 'EQUIPMENT', tag_no: 'TK-101', name: '암모니아 저장탱크 A', type_code: 'TEST-TANK', fluid_id: f1, capacity: 50, capacity_unit: 'm3', storage_qty: 25, storage_unit: 'ton', design_pressure: 1.8, pressure_unit: 'MPa', roles: '저장,제조', legal_facility: 'TEST-FAC-STORE', process_unit: 'U-100', facility_group: 'NH3 저장설비', inside_site: 1, install_env: '실외', change_type: '신규' });
     A({ asset_kind: 'EQUIPMENT', tag_no: 'TK-102', name: '암모니아 저장탱크 B', type_code: 'TEST-TANK', fluid_id: f1, capacity: 20, capacity_unit: 'm3', storage_qty: 10, storage_unit: 'ton', design_pressure: 1.8, pressure_unit: 'MPa', roles: '저장,제조', legal_facility: 'TEST-FAC-STORE', process_unit: 'U-100', facility_group: 'NH3 저장설비', inside_site: 1, install_env: '실외', change_type: '신규' });
-    A({ asset_kind: 'EQUIPMENT', tag_no: 'V-201', name: '수소 버퍼 용기', type_code: 'TEST-PV', fluid_id: f2, capacity: 2, capacity_unit: 'm3', storage_qty: 150, storage_unit: 'kg', design_pressure: 9.5, pressure_unit: 'MPa', roles: '저장,사용', legal_facility: 'TEST-FAC-USE', process_unit: 'U-200', facility_group: 'H2 사용설비', inside_site: 1, install_env: '실외', change_type: '신규' });
+    A({ asset_kind: 'EQUIPMENT', tag_no: 'V-201', name: '수소 저장용기', type_code: 'TEST-PV', fluid_id: f2, capacity: 2, capacity_unit: 'm3', storage_qty: 150, storage_unit: 'kg', design_pressure: 9.5, pressure_unit: 'MPa', roles: '저장,사용', legal_facility: 'TEST-FAC-USE', process_unit: 'U-200', facility_group: 'H2 사용설비', inside_site: 1, install_env: '실외', change_type: '신규' });
     A({ asset_kind: 'EQUIPMENT', tag_no: 'V-202', name: '수소 샘플링 용기', type_code: 'TEST-PV', fluid_id: f2, capacity: 0.02, capacity_unit: 'm3', storage_qty: 1, storage_unit: 'kg', design_pressure: 9.5, pressure_unit: 'MPa', roles: '사용', process_unit: 'U-200', facility_group: 'H2 사용설비', inside_site: 1, install_env: '실내', change_type: '신규' });
     A({ asset_kind: 'LINE', tag_no: '2"-NH3-1001', name: '암모니아 이송배관', type_code: 'TEST-PIPE-PROC', fluid_id: f1, nominal_size: 50, pipe_install: '배관랙', length_m: 120, material: 'CS', roles: '제조', process_unit: 'U-100', facility_group: 'NH3 저장설비', inside_site: 1, change_type: '신규' });
     A({ asset_kind: 'LINE', tag_no: '1"-H2-2001', name: '수소 공급배관', type_code: 'TEST-PIPE-PROC', fluid_id: f2, nominal_size: 25, pipe_install: '지하매설', length_m: 80, material: 'SS316', burial_depth_m: 1.0, roles: '사용', process_unit: 'U-200', facility_group: 'H2 사용설비', inside_site: 1, change_type: '신규' });
@@ -232,10 +290,10 @@ export function createSampleProject(user) {
       return Number(run(`INSERT INTO work_package(project_id, wp_code, name, scope, ${cols.join(',')}, manager, created_at, updated_at, updated_by) VALUES(?,?,?,?,${cols.map(() => '?').join(',')},?,?,?,?)`,
         pid, code, name, scope, ...cols.map((c) => dates[c]), user.display_name, now(), now(), user.display_name).lastInsertRowid);
     };
-    const w1 = W('도시가스 공급배관 공사', '[TEST] 사업소 외부 인입배관', { start_date: '2027-04-15', welding_date: '2027-05-03', burial_date: '2027-05-20', pressure_test_date: '2027-05-15', completion_date: '2027-06-10', use_start_date: '2027-07-01' });
-    const w2 = W('암모니아 저장시설 공사', '[TEST] TK-101/102 및 이송배관', { start_date: '2027-05-01', fabrication_date: '2027-03-15', delivery_date: '2027-06-15', foundation_date: '2027-05-10', installation_date: '2027-07-01', welding_date: '2027-07-20', pressure_test_date: '2027-08-20', completion_date: '2027-09-10', commissioning_date: '2027-09-25', use_start_date: '2027-10-01' });
+    const w1 = W('도시가스 지하 매설배관 공사', '[TEST] 사업소 외부 인입배관 (지하매설)', { start_date: '2027-04-15', welding_date: '2027-05-03', burial_date: '2027-05-20', pressure_test_date: '2027-05-15', completion_date: '2027-06-10', use_start_date: '2027-07-01' });
+    const w2 = W('암모니아 취급설비 공사', '[TEST] TK-101/102 및 이송배관', { start_date: '2027-05-01', fabrication_date: '2027-03-15', delivery_date: '2027-06-15', foundation_date: '2027-05-10', installation_date: '2027-07-01', welding_date: '2027-07-20', pressure_test_date: '2027-08-20', completion_date: '2027-09-10', commissioning_date: '2027-09-25', use_start_date: '2027-10-01' });
     const w3 = W('수소배관 설치공사', '[TEST] 수소 공급배관 지하매설', { start_date: '2027-06-01', welding_date: '2027-06-20', burial_date: '2027-07-15', pressure_test_date: '2027-07-05', completion_date: '2027-08-01', use_start_date: '2027-09-01' });
-    const w4 = W('압력용기 설치공사', '[TEST] V-201/202', { start_date: '2027-07-01', fabrication_date: '2027-04-01', delivery_date: '2027-06-20', installation_date: '2027-07-10', pressure_test_date: '2027-07-25', completion_date: '2027-08-05', use_start_date: '2027-09-01' });
+    const w4 = W('수소 저장설비 설치공사', '[TEST] V-201/202 (수소 저장용기)', { start_date: '2027-07-01', fabrication_date: '2027-04-01', delivery_date: '2027-06-20', installation_date: '2027-07-10', pressure_test_date: '2027-07-25', completion_date: '2027-08-05', use_start_date: '2027-09-01' });
     logHistory({ projectId: pid, entity: 'PROJECT', entityId: pid, action: 'CREATE', note: '샘플 프로젝트 (TEST)', user: user.display_name });
     globalThis.__sampleWps = { w1, w2, w3, w4 };
   });

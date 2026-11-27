@@ -15,7 +15,8 @@
     "start": "node server/index.js",
     "gen:docs": "node scripts/gen-docs.js",
     "test": "node --test test/*.test.js",
-    "package": "node scripts/package.js"
+    "package": "node scripts/package.js",
+    "gen:kit": "node scripts/gen-db-kit.js"
   },
   "dependencies": {
     "adm-zip": "^0.5.16",

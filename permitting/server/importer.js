@@ -90,10 +90,10 @@ function addFieldSheet(wb, tables) {
   [16, 22, 22, 16, 6, 5, 50, 8, 26, 10, 60].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
 }
 
-function addGuideSheet(wb, tables) {
+function addGuideSheet(wb, tables, title) {
   const ws = wb.addWorksheet('GUIDE');
   const lines = [
-    'PLANTEC Permitting System — DB Import Template',
+    title || 'PLANTEC Permitting System — DB Import Template',
     '',
     '1. 각 시트 이름은 DB 명칭(예: PERMIT_MASTER)이며, 1행은 필드명(수정 금지), 2행은 항목명 안내행입니다. 데이터는 3행부터 입력합니다.',
     '2. * 표시 항목은 필수입니다. 노란색 2행 = 필수, 파란색 = 선택.',
@@ -104,6 +104,8 @@ function addGuideSheet(wb, tables) {
     '7. 업로드 시 필수 누락 · ID 중복 · 참조 ID 오류 · 형식/단위/날짜/조건식 오류 · 버전 충돌을 검사하며, 오류가 하나라도 있으면 반영되지 않습니다.',
     '8. 확인되지 않은 법령, 조문, 기한, 처리기간은 입력하지 마십시오. 미확정 분야는 LAW_COVERAGE에 "미조사/조사 중"으로 등록하면 판정 시 "법령 DB 미구축"으로 표시됩니다.',
     '',
+    '9. GUIDE · DB_LIST · FIELDS 및 CASE_로 시작하는 시트는 업로드 시 무시됩니다. DB 시트명(예: PERMIT_MASTER)은 변경하지 마십시오.',
+    '',
     `포함 DB: ${tables.join(', ')}`,
   ];
   lines.forEach((l) => ws.addRow([l]));
@@ -111,16 +113,74 @@ function addGuideSheet(wb, tables) {
   ws.getRow(1).font = { bold: true, size: 14 };
 }
 
-export async function buildWorkbook(tables, { withData = false } = {}) {
+/** 요구 항목 → DB 시트 안내 (DB_LIST 시트) */
+export const TOPIC_MAP = [
+  ['공통 DB', '유체 종류 및 물질 특성', 'FLUID_DB'],
+  ['공통 DB', '설비 종류', 'EQUIPMENT_DB'],
+  ['공통 DB', '배관 종류', 'PIPING_DB'],
+  ['공통 DB', '법령 및 기술기준', 'LAW_DB'],
+  ['공통 DB', '법적 시설 분류', 'FACILITY_MASTER'],
+  ['공통 DB', '법령별 적용조건 (인허가)', 'PERMIT_APPLICABILITY'],
+  ['공통 DB', '법령별 적용조건 (설계기준)', 'DESIGN_REQ_DB (condition 열)'],
+  ['공통 DB', '영업일 계산용 공휴일', 'HOLIDAY'],
+  ['공통 DB', '법령 조사 범위 · 누락 관리', 'LAW_COVERAGE'],
+  ['공통 DB', '법적 근거 검증 이력', 'SOURCE_HISTORY'],
+  ['설계 DB', '안전거리 및 이격거리', "DESIGN_REQ_DB (category = '법정 안전거리' / '설비 이격거리')"],
+  ['설계 DB', '방폭 및 위험장소', "DESIGN_REQ_DB (category = '방폭 및 위험장소' / '방폭기기 선정')"],
+  ['설계 DB', '매설깊이 및 지하매설물 이격거리', "DESIGN_REQ_DB (category = '매설깊이' / '지하매설물 이격거리')"],
+  ['설계 DB', '배관 설치기준', "DESIGN_REQ_DB (category = '배관 설치기준')"],
+  ['설계 DB', '설비 설치기준', "DESIGN_REQ_DB (category = '설비 설치기준')"],
+  ['설계 DB', '재질 및 구조기준', "DESIGN_REQ_DB (category = '재질 및 구조기준')"],
+  ['설계 DB', '안전장치', "DESIGN_REQ_DB (category = '안전장치')"],
+  ['설계 DB', '환기 및 방출설비', "DESIGN_REQ_DB (category = '환기 및 방출설비')"],
+  ['설계 DB', '소방 및 전기안전', "DESIGN_REQ_DB (category = '소방 및 전기안전')"],
+  ['설계 DB', '시험 및 검사 기준', "DESIGN_REQ_DB (category = '시험 및 검사 기준')"],
+  ['실행 DB', '인허가 종류', 'PERMIT_MASTER'],
+  ['실행 DB', '인허가 적용조건', 'PERMIT_APPLICABILITY'],
+  ['실행 DB', '법정 제출기한', 'PERMIT_DEADLINE'],
+  ['실행 DB', '법정 처리기간', 'PERMIT_PROCESSING_TIME'],
+  ['실행 DB', '필요 제출서류', 'PERMIT_DOCUMENT'],
+  ['실행 DB', '담당기관', 'PERMIT_AUTHORITY'],
+  ['실행 DB', '중간검사 및 완성검사', "PERMIT_INSPECTION (insp_kind = '중간검사' / '완성검사' 등)"],
+  ['실행 DB', '시공감리', "PERMIT_INSPECTION (insp_kind = '시공감리')"],
+  ['실행 DB', '인허가 선후행 관계', 'PERMIT_SEQUENCE'],
+  ['실행 DB', '변경허가 및 변경신고', 'PERMIT_CHANGE_RULE'],
+  ['실행 DB', '제외 및 면제조건', 'PERMIT_EXEMPTION'],
+  ['실행 DB', '의제처리 조건', 'PERMIT_DEEMED_APPROVAL'],
+];
+
+function addDbListSheet(wb, tables) {
+  const ws = wb.addWorksheet('DB_LIST');
+  ws.addRow(['구분', '입력할 내용', '시트(DB) 및 입력 방법']);
+  styleHeader(ws.getRow(1));
+  for (const r of TOPIC_MAP) ws.addRow(r);
+  ws.addRow([]);
+  ws.addRow(['시트명', 'DB 명칭', '설명', '고유 ID(PK) 열', '업로드 순서']);
+  styleHeader(ws.getRow(ws.rowCount));
+  tables.forEach((t, i) => ws.addRow([t, MASTER_TABLES[t].label, MASTER_TABLES[t].desc, MASTER_TABLES[t].pk, i + 1]));
+  [12, 34, 70, 22, 10].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
+}
+
+/**
+ * @param tables 포함할 DB
+ * @param opts.withData 현재 DB 데이터 포함 (Export)
+ * @param opts.rows { TABLE: rows[] } 지정 행 포함 (샘플 파일)
+ */
+export async function buildWorkbook(tables, { withData = false, rows = null, title = null } = {}) {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'PLANTEC Permitting System';
   wb.created = new Date();
-  addGuideSheet(wb, tables);
+  addGuideSheet(wb, tables, title);
+  if (tables.length > 1) addDbListSheet(wb, tables);
   const lists = wb.addWorksheet('LISTS', { state: 'veryHidden' });
   const listIndex = new Map();
-  for (const t of tables) addTableSheet(wb, t, withData ? listMaster(t, { includeInactive: false }) : [], lists, listIndex);
+  for (const t of tables) addTableSheet(wb, t, rows ? rows[t] || [] : withData ? listMaster(t, { includeInactive: false }) : [], lists, listIndex);
   addFieldSheet(wb, tables);
-  return Buffer.from(await wb.xlsx.writeBuffer());
+  return wb;
+}
+
+export async function workbookBuffer(tables, opts) {
+  return Buffer.from(await (await buildWorkbook(tables, opts)).xlsx.writeBuffer());
 }
 
 /* ------------------------------ CSV ------------------------------ */
@@ -202,7 +262,9 @@ export async function parseUpload(buffer, fileName, tableHint) {
     await wb.xlsx.load(buffer);
     wb.eachSheet((ws) => {
       const name = ws.name.trim().toUpperCase();
-      const target = MASTER_TABLES[name] ? name : (tableHint && (name === 'DATA' || wb.worksheets.filter((w) => !['GUIDE', 'FIELDS', 'LISTS'].includes(w.name)).length === 1) && !['GUIDE', 'FIELDS', 'LISTS'].includes(name) ? tableHint : null);
+      const META_SHEETS = ['GUIDE', 'FIELDS', 'LISTS', 'DB_LIST', 'VERIFY'];
+      const isMeta = (n) => META_SHEETS.includes(n.toUpperCase()) || n.toUpperCase().startsWith('CASE_');
+      const target = MASTER_TABLES[name] ? name : (tableHint && !isMeta(name) && (name === 'DATA' || wb.worksheets.filter((w) => !isMeta(w.name)).length === 1) ? tableHint : null);
       if (!target) return;
       const m = [];
       ws.eachRow({ includeEmpty: true }, (row, n) => {

@@ -16,7 +16,7 @@ console.log('1) 화면 빌드');
 execSync('npm run build', { cwd: root, stdio: 'inherit' });
 
 console.log('2) 파일 복사');
-for (const item of ['server', 'shared', 'dist', 'deploy', 'docs', 'templates', 'scripts', 'package.json', 'package-lock.json', 'config.env.example', 'README.md', 'Dockerfile', 'docker-compose.yml', '.dockerignore']) {
+for (const item of ['server', 'shared', 'dist', 'deploy', 'docs', 'templates', 'db-kit', 'scripts', 'package.json', 'package-lock.json', 'config.env.example', 'README.md', 'Dockerfile', 'docker-compose.yml', '.dockerignore']) {
   const src = path.join(root, item);
   if (fs.existsSync(src)) fs.cpSync(src, path.join(stage, item), { recursive: true });
 }

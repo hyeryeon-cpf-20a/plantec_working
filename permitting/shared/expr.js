@@ -7,13 +7,13 @@
 //   asset.roles contains '저장'
 //
 // 연산자 : or, and, not, ==, !=, >, >=, <, <=, in, not in, contains, +, -, *, /
-// 함수   : exists(x), coalesce(a, b, ...), min(a, b), max(a, b), lower(s), upper(s)
+// 함수   : exists(x), coalesce(a, b, ...), min, max, lower, upper, if(조건, 참값, 거짓값), round(x, 자릿수), floor, ceil, abs, sqrt, cbrt, pow(x, y)
 // 변수가 없거나 값이 비어 있으면 UNKNOWN 이 되며, 판정 엔진은 이를 "추가 정보 필요"로 처리한다.
 
 export const UNKNOWN = Symbol('UNKNOWN');
 
 const KEYWORDS = new Set(['and', 'or', 'not', 'in', 'contains', 'true', 'false', 'null']);
-const FUNCS = new Set(['exists', 'coalesce', 'min', 'max', 'lower', 'upper']);
+const FUNCS = new Set(['exists', 'coalesce', 'min', 'max', 'lower', 'upper', 'if', 'round', 'floor', 'ceil', 'abs', 'sqrt', 'cbrt', 'pow']);
 
 function tokenize(src) {
   const toks = [];
@@ -238,8 +238,22 @@ export function evaluate(src, ctx) {
           n.args.forEach((a) => { if (a.k === 'var') missing.add(a.path); });
           return UNKNOWN;
         }
+        if (n.name === 'if') {
+          // if(조건, 참일 때 값, 거짓일 때 값) — 조건이 UNKNOWN 이면 결과도 UNKNOWN
+          const c = truth(ev(n.args[0]));
+          if (c === UNKNOWN) return UNKNOWN;
+          return ev(c ? n.args[1] : n.args[2]);
+        }
         const vals = n.args.map(ev);
         if (vals.some((v) => v === UNKNOWN)) return UNKNOWN;
+        const num = vals.map(Number);
+        if (n.name === 'round') { const d = num[1] || 0; return Math.round(num[0] * 10 ** d) / 10 ** d; }
+        if (n.name === 'floor') return Math.floor(num[0]);
+        if (n.name === 'ceil') return Math.ceil(num[0]);
+        if (n.name === 'abs') return Math.abs(num[0]);
+        if (n.name === 'sqrt') return num[0] < 0 ? UNKNOWN : Math.sqrt(num[0]);
+        if (n.name === 'cbrt') return Math.cbrt(num[0]);
+        if (n.name === 'pow') return num[0] ** num[1];
         if (n.name === 'min') return Math.min(...vals.map(Number));
         if (n.name === 'max') return Math.max(...vals.map(Number));
         if (n.name === 'lower') return String(vals[0]).toLowerCase();

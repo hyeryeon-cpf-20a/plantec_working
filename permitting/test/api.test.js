@@ -52,20 +52,35 @@ test('샘플 프로젝트(TEST): 판정·일정·검사·의제·면제', async 
   assert.equal(mfg.approval_required_date, '2027-05-01');
   assert.equal(mfg.legal_processing_days, 20);
   assert.ok(mfg.internal_target_submit < mfg.approval_required_date);
-  // 도로 점용: WP-001 착공일 기준, 영업일
+  // 도로 점용: WP-001 착공일(04-15) 기준 5영업일 전, TEST 휴일 04-12 제외 → 04-07, 공사계획 신고로 의제처리 검토
   const road = byCode('TEST-P-ROAD')[0];
-  assert.equal(road.approval_required_date, '2027-04-08');
-  // 수소: 법령 DB 미구축 경고
-  assert.ok(permits.some((p) => p.applicability === '법령 DB 미구축' && p.name.includes('수소')));
+  assert.equal(road.approval_required_date, '2027-04-07');
+  assert.equal(road.applicability, '의제처리 검토');
+  // 위험물: LAW_COVERAGE 미조사 → 법령 DB 미구축 경고
+  assert.ok(permits.some((p) => p.applicability === '법령 DB 미구축' && p.name.includes('위험물')));
+  // 수소 저장설비: 시설 단위 합산 150 kg → 신고 대상, 설치일 14일 전 승인
+  const h2 = byCode('TEST-P-H2-STORE')[0];
+  assert.equal(h2.applicability, '적용 대상');
+  assert.equal(h2.approval_required_date, '2027-06-26');
+  // 도시가스 매설배관: 공사계획 신고 (착공 7영업일 전 제출)
+  const city = byCode('TEST-P-CITY-PLAN')[0];
+  assert.equal(city.legal_deadline, '2027-04-05');
+  // 화학: 농도 99.5% 및 합산 35 ton → 대상
+  assert.equal(byCode('TEST-P-CHEM-PLAN')[0].applicability, '적용 대상');
   // 검사: 정기검사는 기준 공정 없음 → 산정 불가
   const detail = await api('GET', `/projects/${pid}/permits/${mfg.id}`);
   const reg = detail.inspections.find((i) => i.insp_code === 'TEST-I-MFG-REG');
+  const cityDetail = await api('GET', `/projects/${pid}/permits/${city.id}`);
+  const mid = cityDetail.inspections.find((i) => i.insp_code === 'TEST-I-CITY-MID');
+  assert.equal(mid.planned_date, '2027-05-18');   // 매설 05-20 − 2일
+  assert.equal(mid.hold_point, 1);
+  assert.equal(cityDetail.doc_items.find((d) => d.doc_code === 'TEST-DOC-CITY-04').condition_result, 'TRUE'); // 사업소 밖
   assert.equal(reg.schedule_status, '산정 불가');
   assert.equal(reg.planned_date, null);
   const fin = detail.inspections.find((i) => i.insp_code === 'TEST-I-MFG-FIN');
   assert.equal(fin.planned_date, '2027-09-17');
   // 조건부 서류: 독성(NH3) 충족
-  assert.equal(detail.doc_items.find((d) => d.doc_code === 'TEST-DOC-MFG-06').condition_result, 'TRUE');
+  assert.equal(detail.doc_items.find((d) => d.doc_code === 'TEST-DOC-MFG-05').condition_result, 'TRUE');
 
   // WP 착공일 변경 → 재산정, 변경 전/후 반환
   const wps = await api('GET', `/projects/${pid}/wps`);
@@ -100,7 +115,11 @@ test('샘플 프로젝트(TEST): 판정·일정·검사·의제·면제', async 
     assert.equal(x.status, 200);
   }
   const reqs = await api('GET', `/projects/${pid}/eng/requirements`);
-  assert.ok(reqs.some((r) => r.category === '법정 안전거리' && r.value > 10));
+  assert.ok(reqs.some((r) => r.category === '법정 안전거리' && r.tag_no === 'TK-101' && r.value === 17.4)); // 25 ton → round(12 + 4·∛2.5, 1)
+  assert.ok(reqs.some((r) => r.req_id === 'TEST-DR-SD-02' && r.tag_no === 'V-201' && r.value === 10));
+  assert.ok(reqs.some((r) => r.req_id === 'TEST-DR-BD-01' && r.tag_no === '4"-NG-3001' && r.value === 1.2));
+  assert.ok(reqs.some((r) => r.req_id === 'TEST-DR-MT-01' && r.tag_no === 'TK-101'));     // 농도 조건
+  assert.ok(reqs.some((r) => r.req_id === 'TEST-DR-VT-01' && r.tag_no === 'V-202'));     // 실내 환기
 });
 
 test('Excel Import 검증: 오류 시 반영 안 됨', async () => {

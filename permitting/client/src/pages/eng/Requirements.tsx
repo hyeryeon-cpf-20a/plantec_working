@@ -13,7 +13,19 @@ const TITLES: Record<string, [string, string]> = {
   other: ['기타 설계기준', '배관·설비 설치기준 · 재질 및 구조 · 안전장치 · 환기 및 방출설비 · 소방 및 전기안전 · 시험 및 검사 기준'],
 };
 
+export function measureText(r: any) {
+  const d = typeof r.detail === 'string' ? JSON.parse(r.detail || '{}') : r.detail || {};
+  const parts = [d.base_facility && d.target_facility ? `${d.base_facility} ↔ ${d.target_facility}` : d.base_facility || d.target_facility, d.measure_from && d.measure_to ? `${d.measure_from} → ${d.measure_to}` : null, d.measure_method].filter(Boolean);
+  return parts.join(' · ');
+}
+export function notesOf(r: any): string[] {
+  const d = typeof r.detail === 'string' ? JSON.parse(r.detail || '{}') : r.detail || {};
+  return d.notes || [];
+}
+
 export function valueText(r: any) {
+  if (r.result === '전문 검토 필요') return <span className="small" style={{ color: 'var(--orange)' }}>전문 계산 필요 (값 미출력)</span>;
+  if (r.result === '적용 제외') return <span className="muted small">예외 — 미적용</span>;
   if (r.value == null) return r.value_type === 'TEXT' ? '' : <span className="muted small">산정 불가</span>;
   return `${r.value_type === 'MIN' ? '≥ ' : r.value_type === 'MAX' ? '≤ ' : ''}${Math.round(r.value * 1000) / 1000} ${r.value_unit || ''}`;
 }
@@ -40,9 +52,11 @@ export default function Requirements({ menu }: { menu: string }) {
           { key: 'category', label: '분류', filter: true }, { key: 'title', label: '요구조건' },
           { key: 'result', label: '판정', filter: true, render: (r) => <Badge s={r.result} /> },
           { key: 'value', label: '기준값', render: valueText },
+          { key: 'measure', label: '측정 기준', render: (r) => <span className="small">{measureText(r)}</span> },
+          { key: 'compliance', label: '계획값 적합성', filter: true, render: (r) => r.compliance ? <span><Badge s={r.compliance} />{r.actual_value != null ? <span className="small"> 계획 {r.actual_value}</span> : null}</span> : '' },
           { key: 'requirement_text', label: '요구조건 내용', render: (r) => <span className="small">{r.requirement_text}</span> },
           { key: 'law_ref', label: '법적 근거', render: (r) => <span className="small">{r.law_ref}</span> },
-          { key: 'missing', label: '필요 정보', render: (r) => <span className="small">{JSON.parse(r.missing || '[]').join(', ')}</span> },
+          { key: 'missing', label: '필요 정보 · 비고', render: (r) => <span className="small">{[...JSON.parse(r.missing || '[]'), ...notesOf(r)].join(' / ')}</span> },
           { key: 'confirmed', label: '확인', render: (r) => r.confirmed ? <Badge s="확인" tone="green" /> : '' },
           { key: 'data_class', label: '', render: (r) => <TestBadge dc={r.data_class} /> },
         ]} />
@@ -58,6 +72,12 @@ export default function Requirements({ menu }: { menu: string }) {
             <span className="k">법적 근거</span><span>{edit.law_ref || '-'}</span>
             <span className="k">적용 조건식</span><span className="mono">{JSON.parse(edit.master_snapshot || '{}').condition}</span>
             <span className="k">기준값 계산식</span><span className="mono">{JSON.parse(edit.master_snapshot || '{}').value_expr || '-'}</span>
+            <span className="k">측정 기준</span><span>{measureText(edit) || '-'}</span>
+            <span className="k">예외조건</span><span className="mono small">{JSON.parse(edit.master_snapshot || '{}').exception_condition || '-'} <span style={{ fontFamily: 'inherit' }}>{JSON.parse(edit.master_snapshot || '{}').exception_text || ''}</span></span>
+            <span className="k">완화조건</span><span className="mono small">{JSON.parse(edit.master_snapshot || '{}').relaxation_condition || '-'} <span style={{ fontFamily: 'inherit' }}>{JSON.parse(edit.master_snapshot || '{}').relaxation_text || ''}</span></span>
+            <span className="k">전문 검토 조건</span><span className="mono small">{JSON.parse(edit.master_snapshot || '{}').expert_condition || '-'}</span>
+            <span className="k">계획값 적합성</span><span>{edit.compliance ? <><Badge s={edit.compliance} /> 계획값 {edit.actual_value ?? '-'} ({JSON.parse(edit.master_snapshot || '{}').actual_var})</> : '-'}</span>
+            <span className="k">판정 비고</span><span className="pre">{notesOf(edit).join('\n') || '-'}</span>
             <span className="k">출처</span><span>{JSON.parse(edit.master_snapshot || '{}').source_ref || '-'} · 검증: {JSON.parse(edit.master_snapshot || '{}').verification_status}</span>
             <span className="k">도출일시</span><span>{fmtDT(edit.derived_at)} (DB rev {edit.master_rev})</span>
           </div>

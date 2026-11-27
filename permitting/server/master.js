@@ -2,7 +2,8 @@
 import { MASTER_TABLES } from '../shared/schema.js';
 import { validate as validateExpr } from '../shared/expr.js';
 import { isValidDate } from '../shared/dates.js';
-import { all, get, run, now, tx } from './db.js';
+import { all, get, run, now, tx, openHooks, db as openDbRef } from './db.js';
+import { DEFAULT_VARIABLES, RESERVED_VAR_NAMES, VAR_NAME_PATTERN } from '../shared/variableDefaults.js';
 import { HttpError } from './auth.js';
 
 export function tableDef(name) {
@@ -177,12 +178,19 @@ export function masterHistory(tableName, key) {
   return all('SELECT * FROM master_history WHERE table_name = ? AND record_key = ? ORDER BY id DESC', tableName, key);
 }
 
-/** 판정/도출에 사용할 유효 레코드 */
-export function activeRows(tableName, { useTest = false, basisDate = null } = {}) {
+/**
+ * 판정/도출에 사용할 유효 레코드
+ * - REAL: 기본은 '검증 완료'만 사용. allowUnverified(프로젝트 설정 "검증 전 데이터 포함 검토 판정")일 때만 미검증·검증 중 포함
+ * - TEST: 프로젝트가 테스트 데이터 사용 시에만 (검증 상태 무관, 결과에 TEST 표시)
+ * - 폐기, 비활성, 시행일·폐지일 범위 밖 제외
+ */
+export function activeRows(tableName, { useTest = false, basisDate = null, allowUnverified = false } = {}) {
+  const noVerify = MASTER_TABLES[tableName]?.noVerification;
   return all(`SELECT * FROM "${tableName}" WHERE _active = 1`).filter((r) => {
     if (r.verification_status === '폐기') return false;
     if (r.data_class === 'TEST' && !useTest) return false;
     if (r.data_class !== 'TEST' && r.data_class !== 'REAL') return false;
+    if (r.data_class === 'REAL' && !noVerify && r.verification_status !== '검증 완료' && !allowUnverified) return false;
     if (basisDate && r.effective_date && r.effective_date > basisDate) return false;
     if (basisDate && r.expiry_date && r.expiry_date <= basisDate) return false;
     return true;
@@ -226,4 +234,49 @@ export function lawRef(lawId, article) {
   const law = lawId ? getMaster('LAW_DB', lawId) : null;
   const name = law ? law.law_name : lawId;
   return [name, article].filter(Boolean).join(' ');
+}
+
+/** 판정에서 제외되는 REAL 미검증·검증 중 레코드 수 (경고용) */
+export function unverifiedCounts() {
+  const out = {};
+  for (const [t, def] of Object.entries(MASTER_TABLES)) {
+    if (def.noVerification || ['SOURCE_HISTORY'].includes(t)) continue;
+    const n = get(`SELECT COUNT(*) n FROM "${t}" WHERE _active = 1 AND data_class = 'REAL' AND verification_status IN ('미검증', '검증 중')`).n;
+    if (n) out[t] = n;
+  }
+  return out;
+}
+
+/** 테이블별 추가 검증 (업로드·화면 저장 공통). 반환: [{field,label,message}] */
+export function extraRowErrors(tableName, row) {
+  const e = [];
+  const add = (field, message) => e.push({ field, label: MASTER_TABLES[tableName].fields.find((f) => f.name === field)?.label || field, message });
+  if (tableName === 'VARIABLE_DEF' && row.var_name != null) {
+    if (!VAR_NAME_PATTERN.test(row.var_name)) add('var_name', '영문 소문자로 시작, 소문자·숫자·_ 만 사용 (2~41자)');
+    if (RESERVED_VAR_NAMES.includes(row.var_name)) add('var_name', `기본 판정 변수와 이름 중복: ${row.var_name}`);
+    if (['enum', 'multi'].includes(row.data_type) && !row.allowed_values) add('allowed_values', 'enum/multi 형식은 허용값 필수');
+  }
+  for (const [unitF, dayF] of [['offset_unit', 'day_type'], ['processing_unit', 'day_type']]) {
+    if (row[unitF] && row[unitF] !== 'DAY' && row[dayF] === 'BUSINESS') add(dayF, '영업일(BUSINESS)은 기간 단위 DAY 에서만 사용 가능');
+  }
+  if (tableName === 'PERMIT_DEADLINE' && row.milestone === 'PRIOR_APPROVAL' && !row.prior_permit_code) add('prior_permit_code', 'milestone=PRIOR_APPROVAL 이면 선행 인허가 코드 필수');
+  return e;
+}
+
+/** 기본 판정 변수 등록 (없는 것만 추가, 사용자 수정은 유지) */
+function seedVariables() {
+  try {
+    for (const v of DEFAULT_VARIABLES) {
+      if (getMaster('VARIABLE_DEF', v.var_name)) continue;
+      const { row } = coerceRow('VARIABLE_DEF', { ...v, data_class: 'REAL', verification_status: '검증 완료', source_ref: 'SYSTEM 기본 입력 항목 정의 (법령 데이터 아님)' });
+      upsertMaster('VARIABLE_DEF', row, 'SYSTEM');
+    }
+  } catch (err) { console.error('[PLANTEC] 기본 판정 변수 등록 실패', err); }
+}
+openHooks.push(seedVariables);
+if (openDbRef) seedVariables(); // DB가 이미 열린 뒤 로드된 경우
+
+/** 활성 판정 변수 정의 */
+export function variableDefs() {
+  return all(`SELECT * FROM VARIABLE_DEF WHERE _active = 1 AND verification_status <> '폐기' ORDER BY sort_order, var_name`);
 }

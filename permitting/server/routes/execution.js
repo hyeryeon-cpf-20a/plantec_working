@@ -5,10 +5,10 @@ import { WP_FIELDS, PERMIT_EDIT_FIELDS, DOC_ITEM_FIELDS, INSPECTION_FIELDS, SUPP
 import { MILESTONE_BY_KEY, PERMIT_DONE_STATUS, DOC_READY_STATUS, DOC_SUBMITTED_STATUS, PERMIT_SUBMITTED_STATUS } from '../../shared/schema.js';
 import { pickFields, insertSql, updateSql, ah, jparse } from '../util.js';
 import { logHistory, logChanges, historyFor } from '../history.js';
-import { activeRows } from '../master.js';
+import { activeRows, unverifiedCounts } from '../master.js';
 import {
   runDetermination, applyCandidates, recalcPermit, recalcProject, recalcInspection, syncPermitWps, deadlineFlag,
-  analyzeConstraints, importDesignData, checkDesignChanges, acceptDesignChange, syncPermitChildren, loadMasterCache,
+  analyzeConstraints, importDesignData, projectOpts, checkDesignChanges, acceptDesignChange, syncPermitChildren, loadMasterCache,
 } from '../engine.js';
 
 const r = Router();
@@ -47,6 +47,7 @@ function enrichPermit(p, proj) {
     wps: all('SELECT w.id, w.wp_code, w.name, w.start_date, pw.manual FROM work_package w JOIN permit_wp pw ON pw.wp_id = w.id WHERE pw.permit_id = ? AND w.deleted = 0 ORDER BY w.wp_code', p.id),
     docs: docMetrics(p.id),
     deemed_info: jparse(p.deemed_info),
+    adjust_proposal: jparse(p.adjust_proposal, []),
     deemed_by: p.deemed_by_permit_id ? get('SELECT id, permit_uid, name FROM project_permit WHERE id = ?', p.deemed_by_permit_id) : null,
     schedule_trace: jparse(p.schedule_trace, []),
     basis_snapshot: undefined,
@@ -103,12 +104,14 @@ r.get('/projects/:pid/wps', ah((req, res) => {
     assets: all('SELECT a.id, a.tag_no, a.asset_kind, a.name FROM p_asset a JOIN wp_asset wa ON wa.asset_id = a.id WHERE wa.wp_id = ? AND a.deleted = 0 ORDER BY a.tag_no', w.id),
     permits: all('SELECT pp.id, pp.permit_uid, pp.name, pp.status FROM project_permit pp JOIN permit_wp pw ON pw.permit_id = pp.id WHERE pw.wp_id = ? AND pp.archived = 0', w.id),
     required_milestones: requiredMilestones(req.params.pid, w.id),
+    adjust: all('SELECT permit_uid, adjust_status, adjust_proposal FROM project_permit pp JOIN permit_wp pw ON pw.permit_id = pp.id WHERE pw.wp_id = ? AND pp.archived = 0 AND pp.adjust_status IS NOT NULL', w.id)
+      .flatMap((p) => jparse(p.adjust_proposal, []).filter((x) => x.wp_id === w.id).map((x) => ({ ...x, permit_uid: p.permit_uid, status: p.adjust_status }))),
   })));
 }));
 
 function requiredMilestones(pid, wpId) {
   const p = project(pid);
-  const opts = { useTest: !!p.use_test_data, basisDate: p.law_basis_date };
+  const opts = projectOpts(p);
   const permits = all('SELECT pp.* FROM project_permit pp JOIN permit_wp pw ON pw.permit_id = pp.id WHERE pw.wp_id = ? AND pp.archived = 0', wpId);
   const codes = new Set(permits.map((x) => x.permit_code).filter(Boolean));
   const out = {};
@@ -572,6 +575,23 @@ r.get('/projects/:pid/exe/constraints', ah((req, res) => {
   res.json(analyzeConstraints(req.params.pid));
 }));
 
+/** 일정 재조정안: 인허가 법정기한 준수 불가 + 선후행 충돌 */
+export function proposalsData(pid) {
+  const out = [];
+  for (const p of all('SELECT * FROM project_permit WHERE project_id = ? AND archived = 0 AND adjust_status IS NOT NULL', pid)) {
+    for (const x of jparse(p.adjust_proposal, [])) out.push({ source: '법정기한', status: p.adjust_status, permit_id: p.id, permit_uid: p.permit_uid, permit_name: p.name, ...x });
+  }
+  for (const c of analyzeConstraints(pid).filter((x) => x.type === 'SEQUENCE' && x.status === 'CONFLICT')) {
+    for (const x of c.proposals || []) out.push({ source: c.relation === 'LEGAL' ? '선후행(법적)' : '선후행(내부)', status: c.adjust || '선후행 충돌', permit_id: x.permit_id || c.permit_id, pred: c.pred, succ: c.succ, desc: c.desc, ...x });
+  }
+  return out;
+}
+
+r.get('/projects/:pid/exe/proposals', ah((req, res) => {
+  assertProject(req.user, req.params.pid);
+  res.json(proposalsData(req.params.pid));
+}));
+
 r.get('/projects/:pid/exe/schedule-changes', ah((req, res) => {
   assertProject(req.user, req.params.pid);
   res.json(all(`SELECT sc.*, pp.permit_uid, pp.name permit_name, pp.actual_submit, pp.actual_approval, pp.status permit_status, i.insp_uid, i.name insp_name
@@ -611,6 +631,11 @@ export function dashboardData(pid) {
     needs_review: permits.filter((p) => p.needs_review).length,
     schedule_unavailable: target.filter((p) => p.schedule_status === '산정 불가').length,
     test_data: permits.filter((p) => p.data_class === 'TEST' || p.data_class === 'MIXED').length,
+    unverified_results: permits.filter((p) => p.data_class === 'UNVERIFIED').length,
+    unverified_master: unverifiedCounts(),
+    allow_unverified: !!proj.allow_unverified,
+    adjust_needed: target.filter((p) => p.adjust_status && p.adjust_status !== '내부 일정 재조정 필요').length,
+    start_adjust: target.filter((p) => p.adjust_status === '착공일 조정 필요').length + constraints.filter((c) => c.adjust === '착공일 조정 필요' && c.type === 'SEQUENCE').length,
     design_changes: get(`SELECT COUNT(*) n FROM design_exe_mapping WHERE project_id = ? AND sync_status <> 'SYNCED'`, pid).n,
     by_status: Object.entries(target.reduce((a, p) => ({ ...a, [p.status]: (a[p.status] || 0) + 1 }), {})),
     by_applicability: Object.entries(permits.reduce((a, p) => ({ ...a, [p.applicability]: (a[p.applicability] || 0) + 1 }), {})),
@@ -632,6 +657,7 @@ export function outstandingData(pid) {
     const f = deadlineFlag(p, proj);
     if (f) out.push({ type: '기한', severity: f.flag === '기한 초과' ? 'danger' : 'warn', permit_id: p.id, permit_uid: p.permit_uid, item: p.name, detail: `${f.what || '법정 제출기한'} ${f.flag} (${f.days}일)`, due: p.legal_deadline || p.approval_required_date, owner: p.owner });
     if (UNDECIDED.includes(p.applicability)) out.push({ type: '판정 미확정', severity: 'warn', permit_id: p.id, permit_uid: p.permit_uid, item: p.name, detail: p.applicability, owner: p.owner });
+    if (p.adjust_status) out.push({ type: '일정 재조정', severity: p.adjust_status === '내부 일정 재조정 필요' ? 'warn' : 'danger', permit_id: p.id, permit_uid: p.permit_uid, item: p.name, detail: `${p.adjust_status}: ${jparse(p.adjust_proposal, []).map((x) => x.reason).join(' / ')}`, owner: p.owner });
     if (p.needs_review) out.push({ type: '재검토 필요', severity: 'warn', permit_id: p.id, permit_uid: p.permit_uid, item: p.name, detail: p.review_reason, owner: p.owner });
     if (p.schedule_status === '산정 불가') out.push({ type: '일정 산정 불가', severity: 'info', permit_id: p.id, permit_uid: p.permit_uid, item: p.name, detail: jparse(p.schedule_trace, []).filter((t) => t.startsWith('⚠') || t.startsWith('✕')).join(' / '), owner: p.owner });
     if (!PERMIT_DONE_STATUS.includes(p.status) && !p.actual_approval) out.push({ type: '미완료 인허가', severity: 'info', permit_id: p.id, permit_uid: p.permit_uid, item: p.name, detail: p.status, due: p.internal_target_submit, owner: p.owner });

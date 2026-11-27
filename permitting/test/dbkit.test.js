@@ -23,7 +23,8 @@ after(() => { server.close(); fs.rmSync(dir, { recursive: true, force: true }); 
 test('DB_Import_Template.xlsx 빈 양식 업로드', async () => {
   const j = await upload('DB_Import_Template.xlsx');
   assert.equal(j.error_count, 0);
-  assert.equal(Object.keys(j.tables).length, 20);
+  const { MASTER_TABLE_NAMES } = await import('../shared/schema.js');
+  assert.equal(Object.keys(j.tables).length, MASTER_TABLE_NAMES.length);
 });
 
 test('DB_Sample_Data.xlsx 업로드 → 반영 → 판정·설계 도출', async () => {
@@ -35,5 +36,5 @@ test('DB_Sample_Data.xlsx 업로드 → 반영 → 판정·설계 도출', async
   const permits = await api('GET', `/projects/${pid}/permits`);
   for (const c of ['TEST-P-H2-STORE', 'TEST-P-CITY-PLAN', 'TEST-P-GAS-MFG', 'TEST-P-CHEM-PLAN']) assert.ok(permits.some((p) => p.permit_code === c), c);
   const reqs = await api('GET', `/projects/${pid}/eng/requirements`);
-  assert.ok(reqs.some((r) => r.req_id === 'TEST-DR-BD-01' && r.value === 1.2));
+  assert.ok(reqs.some((r) => r.req_id === 'TEST-DR-BD-01' && r.value === 0.9));
 });

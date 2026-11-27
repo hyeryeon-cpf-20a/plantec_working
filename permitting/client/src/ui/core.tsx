@@ -104,12 +104,15 @@ const TONE: Record<string, string> = {
   // 미착수 = 회색
   '미검토': 'gray', '미착수': 'gray', '미작성': 'gray', '미실시': 'gray', '미계획': 'gray', '해당 없음': 'gray', '적용 비대상': 'gray', '미검증': 'gray', '미조사': 'gray', '폐기': 'gray', FALSE: 'gray',
   '적용 대상': 'blue', '적용 제외': 'gray', '면제': 'gray', '의제처리 검토': 'purple', TRUE: 'green', OPEN: 'orange',
+  '계획값 미입력': 'orange', '착공일 조정 필요': 'red', '선행 절차 조정 필요': 'red', '내부 일정 재조정 필요': 'orange', '선후행 충돌': 'red',
 };
 export function Badge({ s, tone, plain }: { s?: string | null; tone?: string; plain?: boolean }) {
   if (!s) return <span className="muted">-</span>;
-  return <span className={`badge ${tone || TONE[s] || 'gray'} ${plain ? 'plain' : ''}`}>{s}</span>;
+  const t = tone || TONE[s] || (s.startsWith('공정일 조정 필요') ? 'red' : 'gray');
+  return <span className={`badge ${t} ${plain ? 'plain' : ''}`}>{s}</span>;
 }
 export function TestBadge({ dc }: { dc?: string | null }) {
+  if (dc === 'UNVERIFIED') return <span className="badge orange plain" title="검증 완료되지 않은 REAL 법령 데이터 포함 — 운영 판정에 사용 금지">미검증 포함</span>;
   if (dc !== 'TEST' && dc !== 'MIXED') return null;
   return <span className="badge test plain" title="테스트 데이터 기반 — 실제 법령 아님">{dc === 'MIXED' ? 'TEST 포함' : 'TEST'}</span>;
 }
@@ -204,3 +207,12 @@ export const SCHEDULE_FIELD_LABEL: Record<string, string> = {
   review_start: '내부 검토 시작', schedule_status: '산정 상태', planned_date: '검사 예정일', apply_deadline: '검사 신청기한',
 };
 export const fieldLabel = (f: string) => SCHEDULE_FIELD_LABEL[f] || f;
+
+/** 기간 표기: 숫자 + (일/영업일/개월/년) */
+export function periodLabel(n?: number | null, unitOrType?: string | null, dayType?: string | null) {
+  if (n == null) return '-';
+  if (unitOrType === 'MONTH') return `${n}개월`;
+  if (unitOrType === 'YEAR') return `${n}년`;
+  const t = unitOrType === 'BUSINESS' || unitOrType === 'CALENDAR' ? unitOrType : dayType;
+  return `${n}${t === 'BUSINESS' ? '영업일' : '일'}`;
+}

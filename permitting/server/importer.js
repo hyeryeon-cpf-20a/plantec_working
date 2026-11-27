@@ -2,7 +2,7 @@
 import ExcelJS from 'exceljs';
 import { MASTER_TABLES, MASTER_TABLE_NAMES } from '../shared/schema.js';
 import { all, get, run, now, tx } from './db.js';
-import { coerceRow, refErrors, getMaster, upsertMaster, sameValue, listMaster } from './master.js';
+import { coerceRow, refErrors, extraRowErrors, getMaster, upsertMaster, sameValue, listMaster } from './master.js';
 import { HttpError } from './auth.js';
 import { invalidateHolidays } from './engine.js';
 
@@ -304,7 +304,7 @@ export function validateSheets(sheets) {
         if (seen.has(key)) errs.push({ line: rec.line, field: def.pk, message: `고유 ID 중복: '${key}' (${seen.get(key)}행과 중복)` });
         else seen.set(key, rec.line);
       }
-      for (const e of refErrors(t, row, pendingKeys)) errs.push({ line: rec.line, field: e.field, message: `${e.label}: ${e.message}` });
+      for (const e of [...refErrors(t, row, pendingKeys), ...extraRowErrors(t, row)]) errs.push({ line: rec.line, field: e.field, message: `${e.label}: ${e.message}` });
       if (row.effective_date && row.expiry_date && row.effective_date >= row.expiry_date) errs.push({ line: rec.line, field: 'expiry_date', message: '날짜 오류: 폐지일이 시행일보다 빠름' });
       const existing = key != null ? getMaster(t, key) : null;
       let action = 'insert'; let changed = [];

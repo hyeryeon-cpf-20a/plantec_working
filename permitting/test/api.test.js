@@ -44,12 +44,12 @@ test('샘플 프로젝트(TEST): 판정·일정·검사·의제·면제', async 
   assert.equal(byCode('TEST-P-GAS-STORE')[0].applicability, '의제처리 검토');
   // 압력용기 개별(ASSET 단위): TK-101/102, V-201 적용, V-202 면제
   const pv = byCode('TEST-P-PV');
-  assert.equal(pv.length, 4);
+  assert.equal(pv.length, 5);
   assert.equal(pv.find((p) => p.unit_label === 'V-202').applicability, '면제');
   assert.ok(pv.some((p) => p.applicability === '면제'));
   // 제조허가: 착공일 기준 승인 필요, 처리기간 별도
   const mfg = byCode('TEST-P-GAS-MFG')[0];
-  assert.equal(mfg.approval_required_date, '2027-05-01');
+  assert.equal(mfg.approval_required_date, '2027-04-30');   // 착공(05-01) "전" 승인 → BEFORE_EVENT 전일
   assert.equal(mfg.legal_processing_days, 20);
   assert.ok(mfg.internal_target_submit < mfg.approval_required_date);
   // 도로 점용: WP-001 착공일(04-15) 기준 5영업일 전, TEST 휴일 04-12 제외 → 04-07, 공사계획 신고로 의제처리 검토
@@ -61,7 +61,7 @@ test('샘플 프로젝트(TEST): 판정·일정·검사·의제·면제', async 
   // 수소 저장설비: 시설 단위 합산 150 kg → 신고 대상, 설치일 14일 전 승인
   const h2 = byCode('TEST-P-H2-STORE')[0];
   assert.equal(h2.applicability, '적용 대상');
-  assert.equal(h2.approval_required_date, '2027-06-26');
+  assert.equal(h2.approval_required_date, '2027-06-25');    // 06-26(토) → 직전 영업일
   // 도시가스 매설배관: 공사계획 신고 (착공 7영업일 전 제출)
   const city = byCode('TEST-P-CITY-PLAN')[0];
   assert.equal(city.legal_deadline, '2027-04-05');
@@ -87,7 +87,7 @@ test('샘플 프로젝트(TEST): 판정·일정·검사·의제·면제', async 
   const w2 = wps.find((w) => w.name.includes('암모니아'));
   await api('PUT', `/projects/${pid}/permits/${mfg.id}`, { actual_submit: '2027-03-20' });
   const upd = await api('PUT', `/projects/${pid}/wps/${w2.id}`, { start_date: '2027-05-15' });
-  assert.ok(upd.schedule_changes.some((c) => c.permit_id === mfg.id && c.field === 'approval_required_date' && c.after === '2027-05-15'));
+  assert.ok(upd.schedule_changes.some((c) => c.permit_id === mfg.id && c.field === 'approval_required_date' && c.after === '2027-05-14'));
   const mfg2 = (await api('GET', `/projects/${pid}/permits/${mfg.id}`));
   assert.equal(mfg2.actual_submit, '2027-03-20');      // 실제 제출일 유지
   assert.equal(mfg2.needs_review, 1);                    // 제출 건 재검토
@@ -117,7 +117,18 @@ test('샘플 프로젝트(TEST): 판정·일정·검사·의제·면제', async 
   const reqs = await api('GET', `/projects/${pid}/eng/requirements`);
   assert.ok(reqs.some((r) => r.category === '법정 안전거리' && r.tag_no === 'TK-101' && r.value === 17.4)); // 25 ton → round(12 + 4·∛2.5, 1)
   assert.ok(reqs.some((r) => r.req_id === 'TEST-DR-SD-02' && r.tag_no === 'V-201' && r.value === 10));
-  assert.ok(reqs.some((r) => r.req_id === 'TEST-DR-BD-01' && r.tag_no === '4"-NG-3001' && r.value === 1.2));
+  assert.ok(reqs.some((r) => r.req_id === 'TEST-DR-BD-01' && r.tag_no === '4"-NG-3001' && r.value === 0.9 && r.compliance === '적합'));   // 보호판 완화
+  assert.ok(reqs.some((r) => r.req_id === 'TEST-DR-BD-04' && r.value === 1.5 && r.compliance === '부적합'));
+  assert.ok(reqs.some((r) => r.req_id === 'TEST-DR-EX-02' && r.tag_no === 'TK-102' && r.result === '전문 검토 필요' && r.value == null));
+  assert.ok(reqs.some((r) => r.req_id === 'TEST-DR-SD-01' && r.tag_no === 'TK-102' && r.value === 8));   // 방호벽 완화
+  // 혼합물·부피단위: 수소 합산 불완전 → 비대상 아님
+  assert.equal(byCode('TEST-P-H2-LARGE')[0].applicability, '추가 정보 필요');
+  // 착공일 조정 필요 + 재조정안
+  const kgsH2 = byCode('TEST-P-KGS').find((p) => p.unit_label.includes('H2'));
+  assert.equal(kgsH2.adjust_status, '착공일 조정 필요');
+  assert.ok(kgsH2.adjust_proposal[0].proposed > '2027-01-05');
+  const props = await api('GET', `/projects/${pid}/exe/proposals`);
+  assert.ok(props.some((x) => x.type === 'MILESTONE' && x.field === 'start_date'));
   assert.ok(reqs.some((r) => r.req_id === 'TEST-DR-MT-01' && r.tag_no === 'TK-101'));     // 농도 조건
   assert.ok(reqs.some((r) => r.req_id === 'TEST-DR-VT-01' && r.tag_no === 'V-202'));     // 실내 환기
 });

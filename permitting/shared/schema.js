@@ -97,6 +97,14 @@ export const MILESTONE_BY_KEY = Object.fromEntries(MILESTONES.map((m) => [m.key,
 export const DAY_TYPES = ['CALENDAR', 'BUSINESS'];
 export const DIRECTIONS = ['BEFORE', 'AFTER'];
 export const DEADLINE_REQUIREMENT = ['SUBMIT', 'APPROVE'];
+export const PERIOD_UNITS = ['DAY', 'MONTH', 'YEAR'];
+export const BOUNDARY = ['BY_DATE', 'BEFORE_EVENT'];
+export const BOUNDARY_LABEL = { BY_DATE: '기준일 당일까지 완료 가능', BEFORE_EVENT: '기준 행위 개시 전(전일까지) 완료' };
+export const HOLIDAY_SHIFT = ['NONE', 'NEXT_BUSINESS', 'PREV_BUSINESS'];
+export const MEASURE_POINTS = ['배관 외면', '배관 상단', '배관 중심선', '설비 외면', '설비 중심', '저장설비 외면', '방류둑 내측', '부지 경계선', '건축물 외벽', '도로 경계', '지표면', '노면', '궤도 하면', '타 매설물 외면', '기타'];
+export const MEASURE_METHODS = ['수평거리', '수직거리', '최단거리(직선)', '지표면 기준 깊이', '노면 기준 깊이', '기타'];
+export const VAR_TARGETS = ['EQUIPMENT', 'LINE', 'ASSET', 'FLUID', 'PROJECT'];
+export const VAR_TYPES = ['num', 'int', 'text', 'bool', 'enum', 'multi', 'date'];
 export const DEADLINE_REQUIREMENT_LABEL = { SUBMIT: '기준일 전 제출', APPROVE: '기준일 전 승인 완료' };
 export const SEQ_NODE_TYPES = ['PERMIT', 'INSPECTION', 'MILESTONE'];
 export const SEQ_RELATION = ['LEGAL', 'INTERNAL'];
@@ -226,10 +234,23 @@ export const MASTER_TABLES = {
       { name: 'target_kind', label: '적용 대상', type: 'enum', enum: TARGET_KINDS, required: true, default: 'ANY' },
       { name: 'condition', label: '적용 조건식', type: 'expr', required: true, desc: '예: fluid.flammable and asset.design_pressure >= 1' },
       { name: 'requirement_text', label: '요구조건 내용', type: 'longtext', required: true },
-      { name: 'value_type', label: '기준값 유형', type: 'enum', enum: ['MIN', 'MAX', 'EQ', 'TEXT'], default: 'TEXT' },
+      { name: 'value_type', label: '기준값 유형', type: 'enum', enum: ['MIN', 'MAX', 'EQ', 'TEXT', 'EXPERT'], default: 'TEXT', desc: 'MIN=이상 확보, MAX=이하, EQ=일치, TEXT=문장 요구조건, EXPERT=전문 계산 필요(값을 출력하지 않음)' },
       { name: 'value', label: '기준값', type: 'num' },
       { name: 'value_expr', label: '기준값 계산식', type: 'expr', desc: '저장량 등에 따라 계산되거나 구간별로 달라지는 경우 (if, sqrt, cbrt, pow 사용 가능). value보다 우선' },
       { name: 'value_unit', label: '단위', type: 'text' },
+      { name: 'base_facility', label: '기준 설비', type: 'text', group: '거리 측정', desc: '거리 기준 (예: 저장설비, 처리설비, 매설배관)' },
+      { name: 'target_facility', label: '비교 대상 시설', type: 'text', group: '거리 측정', desc: '예: 보호시설, 화기 취급장소, 타 지하매설물' },
+      { name: 'measure_from', label: '측정 시작점', type: 'enum', enum: MEASURE_POINTS, group: '거리 측정' },
+      { name: 'measure_to', label: '측정 종료점', type: 'enum', enum: MEASURE_POINTS, group: '거리 측정' },
+      { name: 'measure_method', label: '측정방법', type: 'enum', enum: MEASURE_METHODS, group: '거리 측정' },
+      { name: 'exception_condition', label: '예외조건식', type: 'expr', group: '예외·완화', desc: '참이면 이 요구조건을 "적용 제외"로 기록 (근거 유지)' },
+      { name: 'exception_text', label: '예외 내용', type: 'longtext', group: '예외·완화' },
+      { name: 'relaxation_condition', label: '완화조건식', type: 'expr', group: '예외·완화', desc: '참이면 완화 기준값 적용 (예: 방호벽·보호판 설치)' },
+      { name: 'relaxation_value', label: '완화 기준값', type: 'num', group: '예외·완화' },
+      { name: 'relaxation_value_expr', label: '완화 기준값 계산식', type: 'expr', group: '예외·완화', desc: '완화 시 값 계산식 (relaxation_value보다 우선)' },
+      { name: 'relaxation_text', label: '완화 내용', type: 'longtext', group: '예외·완화' },
+      { name: 'expert_condition', label: '전문 검토 조건식', type: 'expr', group: '예외·완화', desc: '참이면 기준값을 출력하지 않고 "전문 검토 필요" (예: 방폭 위험장소 범위 계산이 필요한 경우)' },
+      { name: 'actual_var', label: '계획값 변수', type: 'text', group: '적합성', desc: '설계 계획값이 들어있는 판정 변수 (예: asset.burial_depth_m). 입력 시 기준값과 비교해 적합/부적합 표시' },
       ...basis,
     ],
   },
@@ -323,10 +344,14 @@ export const MASTER_TABLES = {
       { name: 'permit_code', label: '인허가 코드', type: 'ref', ref: 'PERMIT_MASTER', required: true },
       { name: 'milestone', label: '기준일', type: 'enum', enum: MILESTONE_KEYS, required: true, desc: MILESTONES.map((m) => `${m.key}=${m.label}`).join(', ') },
       { name: 'prior_permit_code', label: '선행 인허가 코드', type: 'ref', ref: 'PERMIT_MASTER', desc: 'milestone=PRIOR_APPROVAL일 때' },
-      { name: 'offset_days', label: '일수', type: 'int', required: true, unit: '일' },
+      { name: 'offset_days', label: '기간 (수)', type: 'int', required: true, desc: '기간 단위(offset_unit)의 수. 컬럼명은 호환을 위해 offset_days 유지' },
+      { name: 'offset_unit', label: '기간 단위', type: 'enum', enum: PERIOD_UNITS, required: true, default: 'DAY', desc: 'DAY=일, MONTH=개월(말일 보정), YEAR=년' },
       { name: 'direction', label: '방향', type: 'enum', enum: DIRECTIONS, required: true, default: 'BEFORE' },
-      { name: 'day_type', label: '일수 계산', type: 'enum', enum: DAY_TYPES, required: true, default: 'CALENDAR', desc: 'CALENDAR=달력일, BUSINESS=영업일(주말·HOLIDAY 제외)' },
+      { name: 'day_type', label: '일수 계산', type: 'enum', enum: DAY_TYPES, required: true, default: 'CALENDAR', desc: 'CALENDAR=달력일, BUSINESS=영업일(주말·HOLIDAY 제외, DAY 단위만)' },
       { name: 'requirement_kind', label: '기한 성격', type: 'enum', enum: DEADLINE_REQUIREMENT, required: true, default: 'SUBMIT', desc: 'SUBMIT=기준일 전 제출만, APPROVE=기준일 전 승인 완료' },
+      { name: 'boundary', label: '완료 경계', type: 'enum', enum: BOUNDARY, required: true, default: 'BY_DATE', desc: 'BY_DATE=산정일 당일까지, BEFORE_EVENT="착공 전"처럼 기준 행위 개시 전(산정일 전일)까지' },
+      { name: 'end_on_holiday', label: '기한일이 휴일일 때', type: 'enum', enum: HOLIDAY_SHIFT, required: true, default: 'NONE', desc: 'NONE=그대로, NEXT_BUSINESS=다음 영업일로, PREV_BUSINESS=직전 영업일로 (법적 근거에 따라 선택)' },
+      { name: 'condition', label: '적용 조건식', type: 'expr', desc: '조건에 따라 기한이 다른 경우. 비우면 항상. 연결 설비 중 하나라도 참이면 적용' },
       ...basis,
     ],
   },
@@ -336,8 +361,10 @@ export const MASTER_TABLES = {
     fields: [
       { name: 'proc_id', label: '처리기간 ID', type: 'text', required: true },
       { name: 'permit_code', label: '인허가 코드', type: 'ref', ref: 'PERMIT_MASTER', required: true },
-      { name: 'processing_days', label: '법정 처리기간', type: 'int', required: true, unit: '일' },
+      { name: 'processing_days', label: '법정 처리기간 (수)', type: 'int', required: true, desc: '처리기간 단위(processing_unit)의 수' },
+      { name: 'processing_unit', label: '기간 단위', type: 'enum', enum: PERIOD_UNITS, required: true, default: 'DAY' },
       { name: 'day_type', label: '일수 계산', type: 'enum', enum: DAY_TYPES, required: true, default: 'CALENDAR' },
+      { name: 'condition', label: '적용 조건식', type: 'expr', desc: '조건에 따라 처리기간이 다른 경우. 비우면 항상' },
       ...basis,
     ],
   },
@@ -392,8 +419,24 @@ export const MASTER_TABLES = {
       { name: 'succ_code', label: '후행 코드', type: 'text', required: true },
       { name: 'relation', label: '관계 성격', type: 'enum', enum: SEQ_RELATION, required: true, default: 'LEGAL' },
       { name: 'lag_days', label: '최소 간격', type: 'int', unit: '일', default: 0 },
+      { name: 'boundary', label: '완료 경계', type: 'enum', enum: BOUNDARY, required: true, default: 'BEFORE_EVENT', desc: 'BEFORE_EVENT=선행 완료일이 후행일보다 앞서야 함, BY_DATE=같은 날 허용' },
       { name: 'relation_desc', label: '관계 설명', type: 'longtext', required: true },
       ...basis,
+    ],
+  },
+  VARIABLE_DEF: {
+    label: 'Variable DB (판정 변수)', group: '공통 DB', pk: 'var_name', display: 'label', noVerification: true,
+    desc: '프로젝트 입력 화면에 추가할 판정 변수. 법령 조사 중 새 입력값이 필요하면 여기에 등록 → 설비/배관/유체/프로젝트 입력 화면과 조건식에서 바로 사용.',
+    fields: [
+      { name: 'var_name', label: '판정 변수명', type: 'text', required: true, desc: '영문 소문자·숫자·_ (예: road_type). 조건식에서 asset.road_type / pf.<이름> / project.<이름> 으로 사용' },
+      { name: 'target', label: '입력 대상', type: 'enum', enum: VAR_TARGETS, required: true, desc: 'EQUIPMENT=설비, LINE=배관, ASSET=설비+배관, FLUID=프로젝트 유체, PROJECT=프로젝트(사업장)' },
+      { name: 'label', label: '입력 항목명', type: 'text', required: true },
+      { name: 'data_type', label: '데이터 형식', type: 'enum', enum: VAR_TYPES, required: true, default: 'text', desc: 'num=숫자, int=정수, text=문자, bool=예/아니오, enum=선택(1개), multi=선택(여러 개), date=날짜' },
+      { name: 'unit', label: '기준 단위', type: 'text', desc: '입력 화면에 표시. 숫자는 이 단위로 입력 (자동 환산 없음)' },
+      { name: 'allowed_values', label: '허용값', type: 'longtext', desc: 'enum/multi 일 때 쉼표로 구분 (예: 평행,교차)' },
+      { name: 'ui_group', label: '화면 그룹', type: 'text', desc: '입력 화면에서 묶어 보여줄 제목 (예: 매설배관 조건)' },
+      { name: 'description', label: '설명', type: 'longtext' },
+      { name: 'sort_order', label: '표시 순서', type: 'int' },
     ],
   },
   HOLIDAY: {
@@ -487,4 +530,9 @@ export const RULE_VARIABLES = [
   ['project.business_type', '사업 종류'],
   ['project.site_industry', '사업장 업종'],
   ['project.existing_permit_codes', '사업장 기존 인허가 코드 목록'],
+  ['asset.<변수명> / pf.<변수명> / project.<변수명>', 'Variable DB(VARIABLE_DEF)에 등록한 추가 판정 변수 (예: asset.road_crossing, asset.mawp, asset.release_grade)'],
+  ['agg.max_<변수명> / agg.min_<변수명> / agg.sum_<변수명>', 'Variable DB 숫자 변수의 판정 단위 최대·최소·합계'],
+  ["comp_kg('성분코드', '기준')", "혼합유체 성분량(kg). 기준: storage/handling/manufacture/use. 판정 단위 합산. 예: comp_kg('NH3', 'storage')"],
+  ["comp_pct('성분코드')", '성분 농도 wt% (판정 단위 최대값)'],
+  ["ratio_sum('기준', '코드1', 규정량1, '코드2', 규정량2, ...)", '규정량 대비 비율 합산 Σ(성분량/규정량)'],
 ];

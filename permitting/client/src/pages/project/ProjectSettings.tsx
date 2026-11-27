@@ -4,6 +4,7 @@ import { useProject, useUser } from '../../App';
 import { useData, useRun, navigate } from '../../ui/core';
 import { Form } from '../../ui/form';
 import { PROJECT_FIELDS, PROJECT_SETTING_FIELDS } from '../../shared';
+import { ExtFields } from '../../ui/extFields';
 
 export default function ProjectSettings() {
   const { project, reload, isOwner, canEdit } = useProject();
@@ -21,11 +22,12 @@ export default function ProjectSettings() {
   return (
     <div>
       <div className="page-head"><h1>프로젝트 설정</h1><span className="tag mono">{project.id}</span><span className="sub">프로젝트명을 변경해도 Project ID와 설계·인허가 정보, 첨부파일, 이력은 유지됩니다.</span></div>
-      <div className="panel"><div className="ph"><h3>기본정보</h3>{canEdit && <button className="btn primary" onClick={async () => { await run(() => api.put(`/projects/${pid}`, pick(v, PROJECT_FIELDS)), '저장됨'); reload(); }}>저장</button>}</div>
-        <div className="pb"><Form fields={PROJECT_FIELDS} value={v} onChange={setV} /></div></div>
+      <div className="panel"><div className="ph"><h3>기본정보</h3>{canEdit && <button className="btn primary" onClick={async () => { await run(() => api.put(`/projects/${pid}`, { ...pick(v, PROJECT_FIELDS), ext: v.ext || {} }), '저장됨'); reload(); }}>저장</button>}</div>
+        <div className="pb"><Form fields={PROJECT_FIELDS} value={v} onChange={setV} /><ExtFields targets={['PROJECT']} value={v.ext} onChange={(ext) => setV({ ...v, ext })} readonly={!canEdit} /></div></div>
       <div className="panel"><div className="ph"><h3>판정 · 일정 기본값</h3>{isOwner && <button className="btn primary" onClick={async () => { await run(() => api.put(`/projects/${pid}`, pick(s, PROJECT_SETTING_FIELDS)), '저장됨 — 일정 재산정은 실행 Dashboard에서 실행'); reload(); }}>저장</button>}</div>
         <div className="pb">
           <div className="banner info">내부 목표 여유일·서류 준비기간·검토기간·예상 보완기간은 <b>회사 내부 관리 기준</b>이며 법정 기한이 아닙니다. 법정 제출기한과 처리기간은 법령 DB에서만 산정됩니다.</div>
+          {s.allow_unverified ? <div className="banner warn">검증 전 법령 데이터 포함 판정 중 — 결과에 "미검증 포함"이 표시되며 운영 판정에 사용하면 안 됩니다. 기본값(끔)은 검증 완료 REAL 데이터만 사용합니다.</div> : null}
           {s.use_test_data ? <div className="banner test">테스트 법령 데이터 사용 중 — 이 프로젝트의 판정·일정 결과에는 TEST가 표시되며 실제 인허가 판단에 사용하면 안 됩니다.</div> : null}
           <Form fields={PROJECT_SETTING_FIELDS} value={s} onChange={setS} />
         </div></div>

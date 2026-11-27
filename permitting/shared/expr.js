@@ -13,7 +13,9 @@
 export const UNKNOWN = Symbol('UNKNOWN');
 
 const KEYWORDS = new Set(['and', 'or', 'not', 'in', 'contains', 'true', 'false', 'null']);
-const FUNCS = new Set(['exists', 'coalesce', 'min', 'max', 'lower', 'upper', 'if', 'round', 'floor', 'ceil', 'abs', 'sqrt', 'cbrt', 'pow']);
+// 컨텍스트 함수: 판정 엔진이 ctx.__fn 으로 제공 (혼합유체 성분량 등)
+export const CTX_FUNCS = ['comp_kg', 'comp_pct', 'ratio_sum'];
+const FUNCS = new Set(['exists', 'coalesce', 'min', 'max', 'lower', 'upper', 'if', 'round', 'floor', 'ceil', 'abs', 'sqrt', 'cbrt', 'pow', ...CTX_FUNCS]);
 
 function tokenize(src) {
   const toks = [];
@@ -209,10 +211,11 @@ function eq(a, b) {
 /**
  * @returns {{value: any, missing: string[]}} value 는 true/false/UNKNOWN 또는 값
  */
-export function evaluate(src, ctx) {
+export function evaluate(src, ctx, { strictIncomplete = false } = {}) {
   const ast = typeof src === 'string' || src == null ? parse(src) : src;
   const missing = new Set();
-  if (!ast) return { value: true, missing: [] };
+  const incomplete = new Set();   // 합산이 불완전한 경우 (부피 단위 혼용, 성분 농도 미입력 등)
+  if (!ast) return { value: true, missing: [], incomplete: [] };
 
   function ev(n) {
     switch (n.k) {
@@ -246,6 +249,15 @@ export function evaluate(src, ctx) {
         }
         const vals = n.args.map(ev);
         if (vals.some((v) => v === UNKNOWN)) return UNKNOWN;
+        if (CTX_FUNCS.includes(n.name)) {
+          const f = ctx?.__fn?.[n.name];
+          if (!f) { missing.add(`${n.name}()`); return UNKNOWN; }
+          let partial = false;
+          const r = f(vals, (msg) => { incomplete.add(msg); partial = true; });
+          if (r === UNKNOWN || r == null) { missing.add(`${n.name}(${vals.join(', ')})`); return UNKNOWN; }
+          if (partial && strictIncomplete) return UNKNOWN;   // 불완전 합산값을 "모름"으로 보고 재평가
+          return r;
+        }
         const num = vals.map(Number);
         if (n.name === 'round') { const d = num[1] || 0; return Math.round(num[0] * 10 ** d) / 10 ** d; }
         if (n.name === 'floor') return Math.floor(num[0]);
@@ -319,12 +331,18 @@ export function evaluate(src, ctx) {
     }
   }
   const value = ev(ast);
-  return { value, missing: [...missing] };
+  return { value, missing: [...missing], incomplete: [...incomplete] };
 }
 
 /** 조건식 판정: 'TRUE' | 'FALSE' | 'UNKNOWN' */
 export function test(src, ctx) {
-  const { value, missing } = evaluate(src, ctx);
+  const { value, missing, incomplete } = evaluate(src, ctx);
   const t = truth(value);
-  return { result: t === UNKNOWN ? 'UNKNOWN' : t ? 'TRUE' : 'FALSE', missing };
+  // 합산이 불완전한데 거짓이면, 불완전 값을 "모름"으로 놓고 다시 평가해 결과가 그 값에 좌우되는 경우에만 UNKNOWN
+  if (t === false && incomplete.length) {
+    const strict = truth(evaluate(src, ctx, { strictIncomplete: true }).value);
+    if (strict === UNKNOWN) return { result: 'UNKNOWN', missing: [...missing, ...incomplete] };
+    return { result: 'FALSE', missing, incomplete };
+  }
+  return { result: t === UNKNOWN ? 'UNKNOWN' : t ? 'TRUE' : 'FALSE', missing, incomplete };
 }

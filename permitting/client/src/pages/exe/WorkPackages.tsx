@@ -23,6 +23,7 @@ export default function WorkPackages() {
           { key: 'installation_date', label: '설치' }, { key: 'burial_date', label: '매설' }, { key: 'completion_date', label: '공사 완료' }, { key: 'use_start_date', label: '사용개시' },
           { key: 'permits', label: '인허가', render: (w) => <span className="small">{w.permits.length}건</span> },
           { key: 'req', label: '필요 공정일 누락', render: (w) => { const miss = Object.keys(w.required_milestones || {}).filter((f) => !w[f]); return miss.length ? <Badge s={`${miss.length}개 누락`} tone="orange" /> : <Badge s="OK" tone="green" />; } },
+          { key: 'adjust', label: '일정 재조정', render: (w) => w.adjust?.length ? <span>{[...new Set(w.adjust.map((x: any) => x.status))].map((st: any) => <Badge key={st} s={st} />)}<div className="small">{w.adjust.map((x: any) => `${x.field_label} → ${x.proposed} 이후 (${x.permit_uid})`).join(' / ')}</div></span> : '' },
           { key: 'manager', label: '담당자' },
         ]} />
       </div>

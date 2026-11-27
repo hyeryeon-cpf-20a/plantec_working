@@ -7,7 +7,7 @@ import { isDbAdmin, HttpError, assertProject } from '../auth.js';
 import { MASTER_TABLES, MASTER_TABLE_NAMES, RULE_VARIABLES } from '../../shared/schema.js';
 import { evaluate, validate, variablesOf, UNKNOWN } from '../../shared/expr.js';
 import { ah } from '../util.js';
-import { listMaster, getMaster, coerceRow, refErrors, upsertMaster, deactivateMaster, masterHistory, masterCounts, createLawVersion } from '../master.js';
+import { listMaster, getMaster, coerceRow, refErrors, extraRowErrors, unverifiedCounts, upsertMaster, deactivateMaster, masterHistory, masterCounts, createLawVersion } from '../master.js';
 import { workbookBuffer, toCsv, parseUpload, validateSheets, createImportJob, commitImportJob, importJobs, TABLE_ORDER, fieldRows } from '../importer.js';
 import { assetCtx, loadMasterCache, invalidateHolidays } from '../engine.js';
 import { loadTestMasterData, deactivateTestData, createSampleProject } from '../testdata.js';
@@ -28,7 +28,7 @@ function sendXlsx(res, buf, name) {
 r.get('/master/meta', ah((_req, res) => {
   res.json({
     tables: MASTER_TABLE_NAMES.map((t) => ({ name: t, label: MASTER_TABLES[t].label, group: MASTER_TABLES[t].group, desc: MASTER_TABLES[t].desc, pk: MASTER_TABLES[t].pk })),
-    counts: masterCounts(), order: TABLE_ORDER, variables: RULE_VARIABLES,
+    counts: masterCounts(), order: TABLE_ORDER, variables: RULE_VARIABLES, unverified: unverifiedCounts(),
   });
 }));
 
@@ -152,7 +152,7 @@ r.post('/master/:table', ah((req, res) => {
   requireDbAdmin(req);
   const t = tableOf(req.params.table);
   const { row, errors } = coerceRow(t, req.body);
-  errors.push(...refErrors(t, row));
+  errors.push(...refErrors(t, row), ...extraRowErrors(t, row));
   if (errors.length) throw new HttpError(400, errors.map((e) => `${e.label}: ${e.message}`).join('\n'));
   const result = upsertMaster(t, row, req.user.display_name, { expectRev: req.body._rev });
   if (t === 'HOLIDAY') invalidateHolidays();

@@ -3,7 +3,7 @@ import ExcelJS from 'exceljs';
 import { all, get, now } from '../db.js';
 import { assertProject, HttpError } from '../auth.js';
 import { ah, jparse } from '../util.js';
-import { deadlineFlag } from '../engine.js';
+import { deadlineFlag, periodLabel } from '../engine.js';
 import { docMetrics, outstandingData } from './execution.js';
 import { MILESTONE_BY_KEY } from '../../shared/schema.js';
 
@@ -12,7 +12,9 @@ const r = Router();
 const C = (key, label, width = 14) => ({ key, label, width });
 
 function testWarning(rows) {
-  return rows.some((x) => x.data_class === 'TEST' || x.data_class === 'MIXED') ? '⚠ 테스트(TEST) 법령 데이터 기반 결과가 포함되어 있습니다. 실제 인허가 판단에 사용하지 마십시오.' : null;
+  if (rows.some((x) => x.data_class === 'TEST' || x.data_class === 'MIXED')) return '⚠ 테스트(TEST) 법령 데이터 기반 결과가 포함되어 있습니다. 실제 인허가 판단에 사용하지 마십시오.';
+  if (rows.some((x) => x.data_class === 'UNVERIFIED')) return '⚠ 검증 완료되지 않은 법령 데이터가 포함된 검토용 결과입니다. 운영 판정에 사용하지 마십시오.';
+  return null;
 }
 
 export function reportData(pid, type) {
@@ -28,10 +30,10 @@ export function reportData(pid, type) {
         columns: [C('permit_uid', 'Permit ID', 11), C('name', '인허가 명칭', 36), C('permit_type', '유형', 8), C('category', '분야', 10), C('applicability', '판정', 14), C('applicability_reason', '적용 사유', 50), C('law_ref', '적용 법령', 30), C('authority', '관할기관', 18), C('unit_label', '신청 단위', 18), C('assets', '관련 설비/배관', 28), C('wps', 'Work Package', 28), C('deemed', '의제처리 상위', 20), C('status', '진행상태', 12), C('owner', '담당자', 10), C('confirmed_by', '담당자 확인', 10), C('data_class', '데이터', 7)] };
     }
     case 'permit-schedule': {
-      const rows = permits.map((p) => ({ ...p, wps: wpsOf(p.id), flag: deadlineFlag(p, project)?.flag || '' }));
+      const rows = permits.map((p) => ({ ...p, wps: wpsOf(p.id), flag: deadlineFlag(p, project)?.flag || '', proc_text: p.legal_processing_days != null ? periodLabel(p.legal_processing_days, ['MONTH', 'YEAR'].includes(p.processing_day_type) ? p.processing_day_type : 'DAY', p.processing_day_type) : '', proposal: jparse(p.adjust_proposal, []).map((x) => x.reason).join(' / ') }));
       return { ...base, title: 'Permit Schedule — 인허가 통합 일정표', warning: testWarning(permits), rows,
         notes: ['법정 제출기한/승인 필요일은 법령 DB 기준 산정값, 내부 목표일은 회사 기준(프로젝트 설정) 적용값입니다.', '"산정 불가"는 법정 기준일 또는 기한 DB가 없어 날짜를 생성하지 않은 건입니다.'],
-        columns: [C('permit_uid', 'Permit ID', 11), C('name', '인허가명', 34), C('wps', '적용 공사', 26), C('milestone_label', '기준 공정', 18), C('milestone_date', '기준일', 11), C('prep_start', '서류 준비 시작', 11), C('review_start', '내부 검토 시작', 11), C('internal_target_submit', '내부 목표 제출일', 11), C('legal_deadline', '법정 제출기한', 11), C('approval_required_date', '승인 필요일', 11), C('legal_processing_days', '법정 처리기간(일)', 9), C('supplement_days', '예상 보완(일)', 8), C('approval_target', '승인 예상일', 11), C('actual_submit', '실제 제출일', 11), C('actual_approval', '실제 승인일', 11), C('schedule_status', '산정 상태', 10), C('flag', '기한', 9), C('status', '진행상태', 12), C('owner', '담당자', 10)] };
+        columns: [C('permit_uid', 'Permit ID', 11), C('name', '인허가명', 34), C('wps', '적용 공사', 26), C('milestone_label', '기준 공정', 18), C('milestone_date', '기준일', 11), C('prep_start', '서류 준비 시작', 11), C('review_start', '내부 검토 시작', 11), C('internal_target_submit', '내부 목표 제출일', 11), C('legal_deadline', '법정 제출기한', 11), C('approval_required_date', '승인 필요일', 11), C('proc_text', '법정 처리기간', 9), C('supplement_days', '예상 보완(일)', 8), C('approval_target', '승인 예상일', 11), C('actual_submit', '실제 제출일', 11), C('actual_approval', '실제 승인일', 11), C('schedule_status', '산정 상태', 10), C('flag', '기한', 9), C('adjust_status', '일정 재조정', 14), C('proposal', '재조정안', 40), C('status', '진행상태', 12), C('owner', '담당자', 10)] };
     }
     case 'document-checklist': {
       const rows = all(`SELECT d.*, p.permit_uid, p.name permit_name, p.data_class pdc,
@@ -66,10 +68,10 @@ export function reportData(pid, type) {
     }
     case 'design-requirements': {
       const rows = all(`SELECT r.*, a.tag_no, a.asset_kind, a.name asset_name, f.fluid_uid FROM eng_requirement r JOIN p_asset a ON a.id = r.asset_id LEFT JOIN p_fluid f ON f.id = a.fluid_id WHERE r.project_id = ? ORDER BY a.tag_no, r.category, r.req_id`, pid)
-        .map((x) => ({ ...x, value_text: x.value != null ? `${x.value_type === 'MIN' ? '≥ ' : x.value_type === 'MAX' ? '≤ ' : ''}${Math.round(x.value * 1000) / 1000} ${x.value_unit || ''}` : '', missing_text: (jparse(x.missing, []) || []).join(', '), confirmed_text: x.confirmed ? '확인' : '' }));
-      return { ...base, title: 'Design Requirement Sheet — 법적 설계 요구조건', warning: testWarning(rows), rows,
+        .map((x) => { const d = jparse(x.detail, {}) || {}; return { ...x, value_text: x.result === '전문 검토 필요' ? '전문 계산 필요' : x.value != null ? `${x.value_type === 'MIN' ? '≥ ' : x.value_type === 'MAX' ? '≤ ' : ''}${Math.round(x.value * 1000) / 1000} ${x.value_unit || ''}` : '', measure: [d.base_facility && d.target_facility ? `${d.base_facility}↔${d.target_facility}` : '', d.measure_from && d.measure_to ? `${d.measure_from}→${d.measure_to}` : '', d.measure_method || ''].filter(Boolean).join(' · '), compliance_text: x.compliance ? `${x.compliance}${x.actual_value != null ? ` (계획 ${x.actual_value})` : ''}` : '', missing_text: [...(jparse(x.missing, []) || []), ...(d.notes || [])].join(' / '), confirmed_text: x.confirmed ? '확인' : '' }; });
+      return { ...base, title: 'Design Requirement Sheet — 법적 설계 요구조건', warning: testWarning(rows) || (rows.some((x) => x.data_class === 'UNVERIFIED') ? '⚠ 검증 완료되지 않은 법령 데이터가 포함된 검토용 결과입니다.' : null), rows,
         notes: ['"추가 정보 필요"는 입력값 부족으로 판정이 보류된 항목이며, 비적용을 의미하지 않습니다.'],
-        columns: [C('tag_no', 'Tag/Line No.', 14), C('asset_name', '명칭', 20), C('fluid_uid', 'Fluid', 8), C('category', '분류', 14), C('title', '요구조건', 30), C('result', '판정', 12), C('requirement_text', '요구조건 내용', 50), C('value_text', '기준값', 14), C('law_ref', '법적 근거', 30), C('missing_text', '필요 정보', 24), C('confirmed_text', '확인', 6), C('user_note', '검토 의견', 24), C('data_class', '데이터', 7)] };
+        columns: [C('tag_no', 'Tag/Line No.', 14), C('asset_name', '명칭', 20), C('fluid_uid', 'Fluid', 8), C('category', '분류', 14), C('title', '요구조건', 30), C('result', '판정', 12), C('requirement_text', '요구조건 내용', 50), C('value_text', '기준값', 14), C('measure', '측정 기준', 26), C('compliance_text', '계획값 적합성', 14), C('law_ref', '법적 근거', 30), C('missing_text', '필요 정보 · 비고', 30), C('confirmed_text', '확인', 6), C('user_note', '검토 의견', 24), C('data_class', '데이터', 7)] };
     }
     default: throw new HttpError(404, `알 수 없는 보고서: ${type}`);
   }

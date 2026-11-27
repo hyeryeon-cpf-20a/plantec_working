@@ -13,10 +13,14 @@ for (const d of [DATA_DIR, FILES_DIR, BACKUP_DIR]) fs.mkdirSync(d, { recursive: 
 
 export let db;
 
+/** DB 열림 후 실행할 초기화 (예: 기본 판정 변수 등록) */
+export const openHooks = [];
+
 export function openDb() {
   db = new DatabaseSync(DB_PATH);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
   migrate();
+  for (const h of openHooks) h();
   return db;
 }
 
@@ -407,6 +411,16 @@ CREATE TABLE IF NOT EXISTS law_version (
   snapshot_file TEXT, counts TEXT
 );
 
+-- 혼합유체 구성 성분
+CREATE TABLE IF NOT EXISTS p_fluid_component (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  fluid_id INTEGER NOT NULL REFERENCES p_fluid(id),
+  component_code TEXT,                      -- FLUID_DB.fluid_code (없으면 이름만)
+  component_name TEXT,
+  wt_pct REAL,                              -- 질량 농도 wt%
+  vol_pct REAL,                             -- 부피(몰) 농도 vol% (참고)
+  sort_order INTEGER
+);
 CREATE INDEX IF NOT EXISTS ix_asset_proj ON p_asset(project_id, module);
 CREATE INDEX IF NOT EXISTS ix_fluid_proj ON p_fluid(project_id, module);
 CREATE INDEX IF NOT EXISTS ix_permit_proj ON project_permit(project_id);
@@ -415,8 +429,21 @@ CREATE INDEX IF NOT EXISTS ix_hist_entity ON history(entity, entity_id);
 CREATE INDEX IF NOT EXISTS ix_insp_proj ON project_inspection(project_id);
 `;
 
+// 기존 설치본 업그레이드용 컬럼 추가 (데이터 보존)
+const ADDED_COLUMNS = {
+  projects: [['ext', 'TEXT'], ['allow_unverified', 'INTEGER NOT NULL DEFAULT 0']],
+  p_fluid: [['ext', 'TEXT']],
+  p_asset: [['ext', 'TEXT']],
+  project_permit: [['adjust_status', 'TEXT'], ['adjust_proposal', 'TEXT']],
+  eng_requirement: [['compliance', 'TEXT'], ['actual_value', 'REAL'], ['detail', 'TEXT']],
+};
+
 function migrate() {
   db.exec(PROJECT_DDL);
+  for (const [t, cols] of Object.entries(ADDED_COLUMNS)) {
+    const have = new Set(all(`PRAGMA table_info("${t}")`).map((c) => c.name));
+    for (const [c, type] of cols) if (!have.has(c)) db.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${type}`);
+  }
   for (const [name, def] of Object.entries(MASTER_TABLES)) {
     db.exec(masterDDL(name, def));
     // 필드 추가 시 자동 ALTER

@@ -1,353 +1,353 @@
 # PLANTEC Rule Engine 작성 가이드
 
-판정조건 작성 및 일정 계산 규칙 설명서 · 프로그램 판정 엔진(`server/engine.js`, `shared/expr.js`) 기준
+판정조건 작성 및 일정 계산 규칙 설명서 · v0.2 · 프로그램 판정 엔진(`server/engine.js`, `shared/expr.js`) 기준
 
 > **이 문서의 모든 숫자·코드·조문은 문법 설명용 가상 값입니다.** 실제 기준값·조문·기한은 법령 조사 결과로 입력하십시오.
-> 예시에서 `A`, `B`, `N`처럼 표시한 자리는 조사값이 들어갈 자리입니다. 조건식에는 반드시 **숫자**로 입력합니다 (문자 `A`를 그대로 넣으면 "없는 변수"가 되어 판정이 "추가 정보 필요"로 나옵니다).
+> 조건식에는 반드시 **숫자**를 넣습니다 (`A`, `N` 같은 글자를 넣으면 "없는 변수"가 되어 "추가 정보 필요"가 됩니다).
 
 ---
 
-## 0. 기본 원칙 — 엔진이 결과를 내는 방식
+## 0. 기본 원칙
 
-| 상황 | 엔진 결과 | 의미 |
+| 상황 | 엔진 결과 |
+|---|---|
+| 조건식 참 | 적용 대상 / 적용 (또는 규칙의 `result` 값) |
+| 조건식 거짓 | 적용 비대상 (판단 근거는 "근거" 버튼에 기록) |
+| 조건식에 쓴 값이 입력되지 않음 | **추가 정보 필요** — 비대상으로 처리하지 않음 |
+| 합산값이 불완전(부피 단위 혼용, 일부 설비 미입력) | 결과가 그 값에 좌우되면 **추가 정보 필요** |
+| 해당 분야 법령 DB 미완료 (LAW_COVERAGE) | **법령 DB 미구축** |
+| 기한 DB · 기준 공정일 없음 | **일정 산정 불가** — 임의 날짜 생성 안 함 |
+| 전문 계산이 필요한 기준 (방폭 범위 등) | **전문 검토 필요** — 임의 기준값 출력 안 함 |
+| 법정기한을 지킬 수 없음 | **착공일 조정 필요** 등 + 일정 재조정안 |
+
+### 0.1 판정에 사용되는 Master 데이터 (검증 상태)
+
+| 데이터 | 기본 운영 판정 | 프로젝트 설정 "검증 전 법령 데이터 포함 (검토용 판정)" ON |
 |---|---|---|
-| 조건식이 참(TRUE) | 적용 대상 / 적용 (또는 규칙의 `result` 값) | |
-| 조건식이 거짓(FALSE) | 적용 비대상 | 판단 근거는 판정 결과 화면 "근거"에 기록 |
-| 조건식에 쓴 값이 프로젝트에 입력되지 않음 | **추가 정보 필요** (UNKNOWN) | 비대상으로 처리하지 않음 |
-| 해당 분야 법령 DB 미완료 (LAW_COVERAGE) | **법령 DB 미구축** | 인허가 없음으로 처리하지 않음 |
-| 기한 DB 또는 기준 공정일 없음 | **일정 산정 불가** | 임의 날짜를 만들지 않음 |
+| REAL · **검증 완료** | 사용 | 사용 |
+| REAL · 미검증 / 검증 중 | **사용 안 함** + 판정 결과·Dashboard·Database 화면에 "N건 판정 제외" 경고 | 사용 · 결과에 **"미검증 포함"** 표시 · 운영 판정 사용 금지 경고 |
+| REAL · 폐기, 비활성 | 사용 안 함 | 사용 안 함 |
+| TEST | 프로젝트가 "테스트 법령 데이터 사용" 일 때만 (결과에 TEST 표시) | 동일 |
 
-**판정에 사용되는 Master 데이터 (모든 DB 공통)**
-
-- `_active` = 활성 (비활성화한 레코드는 제외)
-- `verification_status` ≠ `폐기` (※ `미검증` · `검증 중` 데이터도 판정에 사용됩니다. 검증 전 데이터를 쓰지 않으려면 업로드하지 말거나 `폐기`로 두십시오.)
-- `data_class` = `REAL` (프로젝트 설정 "테스트 법령 데이터 사용"이 켜진 경우에만 `TEST` 추가)
-- `effective_date` ≤ 프로젝트 "기본 적용 법령 기준일" < `expiry_date` (기준일을 비워 두면 날짜 제한 없음)
+추가로 `effective_date` ≤ 프로젝트 "기본 적용 법령 기준일" < `expiry_date` 인 데이터만 사용합니다. Variable DB(입력 항목 정의)는 법령 데이터가 아니므로 검증 상태와 무관하게 사용됩니다.
 
 ---
 
 ## 1. 조건식 문법
 
-### 1.1 연산자
-
 | 법령 표현 | 조건식 | 예 (가상 값) |
 |---|---|---|
-| 이상 | `>=` | `asset.design_pressure >= 1` |
-| 이하 | `<=` | `asset.design_pressure <= 1` |
-| 초과 | `>` | `asset.design_pressure > 1` |
-| 미만 | `<` | `asset.design_pressure < 1` |
+| 이상 / 이하 | `>=` / `<=` | `asset.design_pressure >= 1` |
+| 초과 / 미만 | `>` / `<` | `asset.design_pressure > 0.1 and asset.design_pressure < 1` |
 | 같음 / 다름 | `==` / `!=` | `asset.pipe_install == '지하매설'` (문자는 작은따옴표) |
-| 그리고 / 또는 / 아님 | `and` / `or` / `not` | 아래 1.2 |
-| 목록 중 하나 / 아닌 것 | `in [..]` / `not in [..]` | `fluid.code in ['NH3', 'H2']` |
-| 포함 | `contains` | `asset.roles contains '저장'` · `fluid.gas_class contains '독성'` |
-| 사칙연산 | `+ - * /` | `agg.storage_kg / 1000` |
+| 그리고 / 또는 / 아님 | `and` / `or` / `not` (괄호) | `(fluid.flammable or fluid.toxic) and asset.design_pressure >= 1` |
+| 목록 | `in [..]` / `not in [..]` | `fluid.code in ['NH3', 'H2']` |
+| 포함 | `contains` | `asset.roles contains '저장'` |
+| 값 입력 여부 | `exists(x)` | `exists(asset.mawp) and asset.mawp >= 1` |
+| 대체값 | `coalesce(a, b)` | `coalesce(asset.mawp, asset.design_pressure)` |
+| 구간 | `if(조건, 참값, 거짓값)` | `if(asset.storage_kg < 1000, 8, 12)` |
+| 수학 | `min max round(x,자릿수) floor ceil abs sqrt cbrt pow(x,y)` | `round(12 + 4 * cbrt(asset.storage_kg / 10000), 1)` |
+| 혼합물 성분 | `comp_kg('코드', '기준')`, `comp_pct('코드')`, `ratio_sum(...)` | 5장 |
 
-### 1.2 AND / OR / NOT 복합조건
-
-괄호로 우선순위를 명확히 합니다. 괄호가 없으면 `not` → `and` → `or` 순서입니다.
-
-```
-(fluid.flammable or fluid.toxic) and asset.design_pressure >= 1
-fluid.toxic and not (asset.install_env == '실외')
-fluid.code in ['NH3', 'CL2'] and (agg.storage_kg >= 1000 or agg.handling_kg >= 1000)
-```
-
-**3치 논리 (값이 없을 때)** — `and`는 하나라도 거짓이면 거짓, `or`는 하나라도 참이면 참입니다. 나머지 경우 값이 없으면 UNKNOWN입니다.
+**3치 논리** — `and`는 하나라도 거짓이면 거짓, `or`는 하나라도 참이면 참, 나머지는 값이 없으면 UNKNOWN입니다.
 
 | A | B | A and B | A or B |
 |---|---|---|---|
 | 참 | (없음) | UNKNOWN → 추가 정보 필요 | **참** |
 | 거짓 | (없음) | **거짓** | UNKNOWN |
 
-값이 없을 때 판단을 분리하려면 `exists()`를 씁니다: `exists(asset.capacity) and asset.capacity >= 1`
+**선택 입력 변수** — 입력하지 않았으면 "해당 없음"으로 보고 싶은 변수는 `exists()`로 감쌉니다: `exists(asset.pressure_at_ref_temp) and asset.pressure_at_ref_temp >= 10`. 법령상 반드시 확인해야 하는 값에는 `exists()`를 쓰지 마십시오 (그래야 미입력 시 "추가 정보 필요"가 됩니다).
 
-### 1.3 함수
+---
 
-| 함수 | 용도 | 예 (가상) |
-|---|---|---|
-| `exists(x)` | 값 입력 여부 (항상 참/거짓) | `not exists(asset.design_pressure)` |
-| `coalesce(a, b)` | a 가 없으면 b | `coalesce(asset.op_pressure, pf.op_pressure)` |
-| `if(조건, 참값, 거짓값)` | 구간별 기준값 | `if(asset.storage_kg < 1000, 8, 12)` |
-| `min`, `max` | 최소/최대 | `max(10, asset.storage_kg / 1000)` |
-| `round(x, 자릿수)`, `floor`, `ceil`, `abs` | 반올림 등 | `round(asset.design_pressure * 1.5, 2)` |
-| `sqrt`, `cbrt`, `pow(x, y)` | 제곱근, 세제곱근, 거듭제곱 | `4 * cbrt(asset.storage_kg)` |
-| `lower`, `upper` | 대소문자 | |
+## 2. 판정 변수 — 기본 변수와 Variable DB (보완 2·4·6·10)
 
-### 1.4 변수 (프로젝트 입력값)
+### 2.1 기본 변수 (프로그램 고정)
 
 | 변수 | 내용 | 기준 단위 |
 |---|---|---|
-| `fluid.code`, `fluid.<FLUID_DB 컬럼>` | 유체 DB 값 (`fluid.flammable`, `fluid.toxic`, `fluid.gas_class`, `fluid.chem_class`, `fluid.lel_pct` …) | DB 정의 |
-| `pf.state`, `pf.mixture`, `pf.concentration` | 프로젝트 유체 상태·혼합물·농도 | wt% |
-| `pf.op_pressure`, `pf.design_pressure`, `pf.op_temp`, `pf.design_temp` | 프로젝트 유체 운전조건 | MPa(게이지) / °C |
-| `asset.kind` | `'EQUIPMENT'` 또는 `'LINE'` | |
-| `asset.type`, `asset.equip.<컬럼>`, `asset.pipe.<컬럼>` | 설비/배관 종류 코드 및 종류 DB 값 (`asset.equip.is_pressure_vessel`) | |
-| `asset.design_pressure`, `asset.op_pressure` | 설비/배관 압력 — 미입력 시 유체 조건 값 사용 | MPa (kPa·bar·kgf/cm² 입력은 자동 환산) |
-| `asset.design_temp`, `asset.op_temp` | 온도 | °C |
-| `asset.capacity`, `asset.capacity_unit` | 설비 용량 (환산 없음 — 단위 조건을 함께 쓰십시오) | 입력 단위 |
-| `asset.storage_kg`, `asset.handling_kg`, `asset.manufacture_kg`, `asset.use_kg` | 저장·취급·제조·사용량 | kg (ton → ×1000) |
-| `asset.storage_m3` | 저장량 (부피) | m³ (L → ÷1000) |
-| `asset.nominal_size`, `asset.length_m`, `asset.pipe_install` | 배관 구경 · 길이 · 설치형태 | mm · m |
-| `asset.roles` | 시설 역할 목록 (제조/저장/사용/공급/취급/판매/운송) | `contains` 사용 |
-| `asset.legal_facility`, `asset.process_unit`, `asset.facility_group` | 법적 시설 분류·공정·시설 단위 | |
-| `asset.inside_site`, `asset.install_env`, `asset.burial_depth_m`, `asset.near_building_m` | 사업소 내 여부 · 설치환경 · 매설깊이 · 인접 건축물 거리 | m |
-| `asset.change_type`, `asset.existing_permit_codes` | 신규/증설/변경… · 기존 인허가 코드 목록 | |
-| `agg.storage_kg`, `agg.handling_kg`, `agg.manufacture_kg`, `agg.use_kg`, `agg.storage_m3` | 판정 단위 합산량 (3장) | kg / m³ |
-| `agg.max_design_pressure`, `agg.max_concentration`, `agg.min_concentration` | 판정 단위 최대 압력 · 최고/최저 농도 | MPa / wt% |
-| `agg.roles`, `agg.kinds`, `agg.fluid_codes`, `agg.count` | 판정 단위 내 역할·구분·유체 목록 · 개수 | |
-| `project.kind`, `project.industrial_complex`, `project.business_type`, `project.site_industry`, `project.existing_permit_codes` | 프로젝트(사업장) 정보 | |
+| `fluid.code`, `fluid.<FLUID_DB 컬럼>` | 유체 DB 값 | |
+| `pf.state` `pf.mixture` `pf.concentration` `pf.op_pressure` `pf.design_pressure` `pf.op_temp` `pf.design_temp` | 프로젝트 유체 | wt% · MPa(게이지) · °C |
+| `asset.kind` `asset.type` `asset.equip.<컬럼>` `asset.pipe.<컬럼>` | 설비/배관 구분·종류 | |
+| `asset.design_pressure` `asset.op_pressure` `asset.design_temp` `asset.op_temp` | 압력·온도 (미입력 시 유체 조건) | MPa (kPa·bar·kgf/cm² 자동 환산) · °C |
+| `asset.storage_kg` `asset.handling_kg` `asset.manufacture_kg` `asset.use_kg` / `asset.storage_m3` | 수량 | kg (ton 자동 환산) / m³ (L 환산). Nm³ 은 질량·부피 어디에도 합산되지 않음 |
+| `asset.nominal_size` `asset.length_m` `asset.pipe_install` `asset.burial_depth_m` | 배관 | mm · m |
+| `asset.roles` `asset.legal_facility` `asset.process_unit` `asset.facility_group` `asset.inside_site` `asset.install_env` `asset.change_type` `asset.existing_permit_codes` | 분류·환경·공사범위 | |
+| `agg.*` | 판정 단위 합산 (3장) | |
+| `project.kind` `project.industrial_complex` `project.site_industry` `project.existing_permit_codes` | 사업장 | |
 
----
+### 2.2 Variable DB (VARIABLE_DEF) — 관리자가 추가하는 판정 변수
 
-## 2. 압력 · 농도 · 수량 구간 조건
+법령을 조사하다 새 입력값이 필요하면 **Database → Variable DB**에 한 줄 등록합니다. 저장 즉시:
 
-**압력 이상·이하·초과·미만** — 모든 압력은 MPa 게이지압으로 비교됩니다. 법령 기준이 다른 단위이면 MPa로 환산해 입력하십시오.
+- 설비/배관/유체/프로젝트 입력 화면에 해당 항목이 나타나고 (화면 그룹·단위·허용값 드롭다운 포함),
+- 입력값이 형식·허용값으로 검증되며,
+- 조건식에서 `asset.<변수명>` (EQUIPMENT/LINE/ASSET), `pf.<변수명>` (FLUID), `project.<변수명>` (PROJECT)으로 쓸 수 있고,
+- 숫자형은 판정 단위 합산 `agg.max_<변수명>`, `agg.min_<변수명>`, `agg.sum_<변수명>`이 자동 생성됩니다.
 
-```
-asset.design_pressure >= 1            # 1 MPa 이상
-asset.design_pressure > 0.1 and asset.design_pressure < 1   # 0.1 초과 1 미만
-```
-
-**농도별 적용조건**
-
-```
-pf.concentration >= 25                        # 개별 설비 (ASSET 단위)
-agg.max_concentration >= 25                   # 시설·사업장 단위 (합산 규칙)
-pf.mixture == false or pf.concentration >= 25 # 순물질 또는 25 wt% 이상
-```
-
-**저장량·취급량 구간별 조건** — 구간마다 규칙 행을 나누는 것을 권장합니다. 경계값 포함 여부(이상/미만)를 겹치지 않게 작성합니다.
-
-| rule_id | condition (가상 값) | result |
-|---|---|---|
-| R-X-01 | `agg.storage_kg >= 1000 and agg.storage_kg < 10000` | 적용 대상 (인허가 P-X-REPORT) |
-| R-X-02 | `agg.storage_kg >= 10000` | 적용 대상 (인허가 P-X-PERMIT) |
-
-저장량을 ton으로 입력한 설비는 kg으로 자동 환산되며, m³ 입력 설비는 `storage_kg`가 아닌 `storage_m3`에만 들어갑니다. 질량 기준 조건에는 질량 단위로 입력된 설비만 합산됩니다.
-
----
-
-## 3. 판정 단위와 사업장 단위 합산조건 (PERMIT_APPLICABILITY)
-
-| 컬럼 | 값 | 엔진 동작 |
-|---|---|---|
-| `target_kind` | ANY / EQUIPMENT / LINE | 대상 설비/배관 필터 |
-| `eval_scope` | `ASSET` | 설비·배관 1개씩 평가. `asset.*`, `pf.*` 사용 |
-| | `PROCESS` | 설비의 "공정 단위" 값이 같은 것끼리 묶어 평가 |
-| | `FACILITY` | "법적 시설 단위(그룹)" 값이 같은 것끼리 |
-| | `WORK_PACKAGE` | 같은 Work Package끼리 |
-| | `SITE` / `PROJECT` | 프로젝트 전체 (사업장) |
-| `aggregate_basis` | `SUM_BY_FLUID` | 판정 단위 안에서 **유체별로** 다시 묶어 합산 → `fluid.*` 사용 가능 |
-| | `SUM_ALL` (또는 `NONE`) | 유체 구분 없이 전체 합산. `fluid.*`는 모든 설비가 같은 유체일 때만 값이 있음 |
-
-**사업장 합산 예 (가상 값)**
-
-```
-eval_scope = SITE, aggregate_basis = SUM_BY_FLUID
-condition  = fluid.toxic and agg.storage_kg >= 20000
-```
-
-- 묶음 평가(PROCESS 이상)에서 설비가 2개 이상이면 `asset.*`는 값이 없습니다 → `agg.*`를 사용하십시오. (설비가 1개뿐이면 `asset.*`도 사용 가능)
-- 묶음 안의 **설비**에 수량이 비어 있으면, 조건이 거짓으로 나와도 "추가 정보 필요"로 바뀝니다 (일부 설비 수량 미입력 → 합산 불확실). 압력·농도도 같습니다.
-- 설비에 "공정 단위" / "법적 시설 단위"가 입력되지 않으면 그 설비는 단독으로 평가되고 판정 결과에 "(미입력)"이 표시됩니다.
-
-**신청 단위 (PERMIT_MASTER.application_unit)** — 판정 결과를 몇 건의 인허가로 만들지 정합니다. 같은 신청 단위의 설비는 1건으로 통합되어 중복 생성되지 않습니다. 예: 판정은 `SITE` 합산으로 하고 신청은 `FACILITY`별로 할 수 있습니다.
-
----
-
-## 4. 유체별 복수 법령 적용
-
-하나의 유체·설비에 여러 법령이 적용되면 **법령(인허가)마다 규칙 행을 따로** 작성합니다. 엔진은 모든 규칙을 독립적으로 평가합니다.
-
-| rule_id | permit_code | condition (가상) |
-|---|---|---|
-| R-NH3-GAS | P-GAS-MFG | `fluid.code == 'NH3' and agg.max_design_pressure >= 1` |
-| R-NH3-CHEM | P-CHEM-PLAN | `fluid.chem_class contains '사고대비물질' and agg.storage_kg >= 10000` |
-| R-NH3-PSM | P-PSM | `fluid.toxic and agg.storage_kg >= 20000` |
-
-같은 인허가를 여러 조건 중 하나만 충족해도 적용하려면 규칙 행을 여러 개 두면 됩니다 (OR와 동일). 판정 상태가 다르면 우선순위는 `적용 대상 > 관할기관 협의 필요 > 전문 검토 필요 > 의제처리 검토 > 추가 정보 필요 > 법령 DB 미구축 > 적용 제외 > 면제 > 적용 비대상` 입니다.
-
-`result` 컬럼으로 "전문 검토 필요" · "관할기관 협의 필요"를 지정할 수 있습니다 (법령이 협의를 요구하는 경우).
-
----
-
-## 5. 적용 제외 및 면제조건 (PERMIT_EXEMPTION)
-
-- 같은 `permit_code`의 적용조건이 **참일 때만** 평가되며, 적용조건과 같은 판정 단위·같은 변수를 사용합니다.
-- 참이면 `result`(적용 제외 / 면제)로 바뀌고 사유가 기록됩니다. 여러 행 중 처음 참인 것이 적용됩니다.
-- 제외조건 값이 없으면 판정은 그대로 두고 "면제 조건 확인 필요"가 사유에 추가됩니다.
-
-```
-permit_code = P-PV-CERT, condition = asset.capacity < 0.04, result = 면제       (가상 값)
-```
-
-**변경허가 · 변경신고 (PERMIT_CHANGE_RULE)** — 설비별로 평가합니다. 참이면 `change_permit_code` 인허가가 "적용 대상"으로 추가됩니다.
-
-```
-asset.change_type in ['증설', '변경'] and asset.existing_permit_codes contains 'P-GAS-MFG'
-```
-
-**의제처리 (PERMIT_DEEMED_APPROVAL)** — `host_permit_code`가 "적용 대상"으로 판정되면, `deemed_permit_code` 인허가는 삭제되지 않고 "의제처리 검토"로 표시됩니다. `condition`은 **프로젝트 변수(`project.*`)만** 사용할 수 있습니다 (비우면 항상). `needs_consultation = Y`이면 관계기관 협의 필요로 표시됩니다.
-
-**법령 DB 미구축 표시 (LAW_COVERAGE)** — `coverage_status`가 `구축 완료` · `검증 완료` · `해당 없음`이 아닌 분야는 `trigger_condition`이 참이거나 값이 없는 설비가 있으면 "법령 DB 미구축"으로 표시됩니다 (조건을 비우면 항상). 조사를 마치면 상태를 `구축 완료`로 바꾸십시오.
-
----
-
-## 6. 설계 기준값 · 안전거리 계산식 (DESIGN_REQ_DB)
-
-| 컬럼 | 입력 |
+| 컬럼 | 규칙 |
 |---|---|
-| `category` | 법정 안전거리 / 설비 이격거리 / 방폭 및 위험장소 / 방폭기기 선정 / 매설깊이 / 지하매설물 이격거리 / 배관 설치기준 / 설비 설치기준 / 재질 및 구조기준 / 안전장치 / 환기 및 방출설비 / 소방 및 전기안전 / 시험 및 검사 기준 / 기타 |
-| `target_kind` | ANY / EQUIPMENT / LINE |
-| `condition` | 적용 조건 (설비·배관 1개 기준: `asset.*`, `pf.*`, `fluid.*`, `project.*`) |
-| `value_type` | `MIN`(이상 확보) / `MAX`(이하) / `EQ` / `TEXT`(문장 요구조건) |
-| `value` | 고정 기준값 (숫자) |
-| `value_expr` | 계산식 — 있으면 `value`보다 우선 |
-| `value_unit` | m, mm, MPa … |
+| `var_name` | 영문 소문자로 시작, 소문자·숫자·_ 만. 기본 변수명과 중복 불가 |
+| `target` | EQUIPMENT / LINE / ASSET(둘 다) / FLUID / PROJECT |
+| `data_type` | num · int · text · bool · enum · multi · date (enum/multi 는 `allowed_values` 필수) |
+| `unit` | 화면에 표시. 숫자는 이 단위로 입력 (자동 환산 없음) |
 
-**조건별 기준값** — 방법 1: 조건을 나눈 여러 행 / 방법 2: `if()` 한 행
+**기본 제공 변수** (입력 항목 정의일 뿐 법적 값이 아닙니다. 허용값은 수정 가능)
 
-```
-# 방법 1 (권장: 조문 별표 행마다 1행)
-DR-BD-01  condition: asset.pipe_install == '지하매설' and asset.inside_site == false   value: 1.2
-DR-BD-02  condition: asset.pipe_install == '지하매설' and asset.inside_site == true    value: 0.6
+| 그룹 | 변수 (조건식) |
+|---|---|
+| 매설배관 조건 (보완 2) | `asset.road_type` 도로 종류 · `asset.road_class` 도로 구분 · `asset.vehicle_traffic` 차량 통행 · `asset.road_crossing` 도로 횡단 · `asset.rail_crossing` 철도 횡단 · `asset.adjacent_utility_types` 인접 매설물 종류 · `asset.utility_relation` 평행/교차 · `asset.horizontal_clearance_m` / `asset.vertical_clearance_m` 계획 수평/수직 이격 · `asset.depth_reference` 매설깊이 측정 기준점 · `asset.protection_pipe` 보호관 · `asset.protection_plate` 보호판 |
+| 안전거리 조건 | `asset.protective_wall` 방호벽 · `asset.nearest_protected_m` 보호시설까지 계획 거리 |
+| 방폭 (보완 4) | `asset.release_source` 누출원 · `asset.release_grade` 누출등급(연속/1차/2차) · `asset.release_rate_kg_s` 누출률 · `asset.ventilation_type` 환기 방식 · `asset.ventilation_availability` 환기 유효성 · `asset.dilution_degree` 희석 정도 |
+| 추가 압력 (보완 6) | `asset.pressure_at_ref_temp` 기준온도에서의 압력 · `asset.ref_temp_c` 기준온도 · `asset.mawp` 최대허용사용압력 |
 
-# 방법 2 (구간이 많을 때)
-value_expr: if(asset.design_pressure >= 10, 15, if(asset.design_pressure >= 1, 10, 8))
-```
-(숫자는 모두 가상 값)
-
-**안전거리 계산식 예 (가상 계수)**
-
-```
-value_expr: if(asset.storage_kg < 1000, 8, round(12 + 4 * cbrt(asset.storage_kg / 10000), 1))
-value_expr: max(A, K * sqrt(asset.storage_kg))      → A, K 자리에 조사값 숫자 입력
-```
-
-계산에 필요한 값이 없으면 기준값은 비워지고 판정은 "추가 정보 필요"가 됩니다. 결과는 설계 모듈 각 메뉴와 Design Requirement Sheet에 출력됩니다.
+`road_type`, `road_class`는 법령상 구분값이 확인되면 `allowed_values`에 등록해 드롭다운으로 바꾸십시오.
 
 ---
 
-## 7. 법정 제출기한 계산 (PERMIT_DEADLINE / PERMIT_PROCESSING_TIME)
+## 3. 판정 단위 · 사업장 합산 (PERMIT_APPLICABILITY)
 
-### 7.1 입력
+| 컬럼 | 값 | 동작 |
+|---|---|---|
+| `eval_scope` | ASSET | 설비·배관 1개씩. `asset.*`, `pf.*` |
+| | PROCESS / FACILITY / WORK_PACKAGE / SITE / PROJECT | 공정·법적 시설 단위·WP·사업장으로 묶어 평가 → `agg.*` |
+| `aggregate_basis` | SUM_BY_FLUID | 묶음 안에서 유체별로 다시 묶어 합산 (`fluid.*` 사용 가능) |
+| | SUM_ALL / NONE | 유체 구분 없이 합산. 혼합물 성분 합산(`comp_kg`)은 이 방식 권장 |
+
+- 묶음에 설비가 2개 이상이면 `asset.*`는 값이 없습니다 → `agg.*` 사용.
+- **합산 불완전 처리**: 묶음 안 설비의 수량이 비어 있거나 부피 단위이면, 그 합산값을 "모름"으로 두고 다시 평가해 **결과가 달라질 수 있을 때만** "추가 정보 필요"로 표시합니다 (예: `fluid.toxic and agg.storage_kg >= X`에서 `fluid.toxic`이 거짓이면 수량과 무관하게 비대상). 사유에 어느 설비가 왜 불완전한지 표시됩니다.
+- 신청 단위(`PERMIT_MASTER.application_unit`)가 같은 설비는 인허가 1건으로 통합됩니다.
+
+---
+
+## 4. 압력 · 농도 · 수량 구간 · 복수 법령
+
+```
+asset.design_pressure >= 1                               # 1 MPa 이상
+coalesce(asset.mawp, asset.design_pressure) >= 1         # MAWP 우선 (보완 6)
+exists(asset.pressure_at_ref_temp) and asset.pressure_at_ref_temp >= 10
+agg.storage_kg >= 1000 and agg.storage_kg < 10000        # 구간 (경계 겹치지 않게 >= / <)
+```
+
+같은 유체에 여러 법령이 적용되면 **인허가마다 규칙 행을 따로** 작성합니다. 같은 인허가를 여러 조건 중 하나만 충족해도 적용하려면 행을 여러 개 둡니다 (OR). 판정 우선순위: 적용 대상 > 관할기관 협의 필요 > 전문 검토 필요 > 의제처리 검토 > 추가 정보 필요 > 법령 DB 미구축 > 적용 제외 > 면제 > 적용 비대상.
+
+---
+
+## 5. 혼합유체 — 성분량 · 물질별 합산 · 규정량 비율 합산 (보완 5)
+
+프로젝트 유체 화면의 **혼합물 구성 성분** 표에 성분(Fluid DB 코드)과 질량농도 wt%를 입력합니다.
+
+```
+성분 질량(설비) = 설비 수량(질량 단위) × 성분 wt% / 100
+```
+
+| 함수 | 의미 | 예 (가상 규정량) |
+|---|---|---|
+| `comp_kg('코드', '기준')` | 판정 단위 내 성분 질량 합계 (kg). 기준: storage / handling / manufacture / use | `comp_kg('NH3', 'storage') >= 10000` |
+| `comp_pct('코드')` | 성분 농도 wt% (판정 단위 최대) | `comp_pct('NH3') >= 25` |
+| `ratio_sum('기준', '코드1', 규정량1, '코드2', 규정량2, …)` | Σ(성분 질량 ÷ 규정량) | `ratio_sum('storage', 'NH3', 20000, 'H2', 5000) >= 1` |
+
+- 성분을 등록하지 않은 유체는 유체 코드 자체를 성분으로 보고 `농도(wt%)` 값을 사용합니다. 농도가 없으면 "혼합물 = 아니오"일 때만 100%로 봅니다.
+- **불완전 처리**: 수량이 부피 단위(m³, L, Nm³)인 설비, wt%가 없는 성분은 합산에서 빠지며 "불완전"으로 기록됩니다. 합계가 기준 미만이어도 결과가 그 값에 좌우되면 **비대상이 아니라 "추가 정보 필요"**입니다 (예: 샘플 V-203 수소 튜브 3000 Nm³).
+- 부피·몰 농도(vol%)는 참고용으로 저장되며 질량 합산에는 쓰지 않습니다.
+
+---
+
+## 6. 제외·면제 · 변경 · 의제 · 커버리지
+
+| DB | 평가 방식 |
+|---|---|
+| PERMIT_EXEMPTION | 같은 인허가 적용조건이 **참일 때만**, 같은 판정 단위로 평가. 참 → `result`(적용 제외/면제). 값 없음 → 판정 유지 + "확인 필요" |
+| PERMIT_CHANGE_RULE | 설비별 평가, 참 → `change_permit_code` 적용 대상 |
+| PERMIT_DEEMED_APPROVAL | 상위 인허가가 "적용 대상"이고 **같은 신청 단위 또는 같은 설비를 포함할 때만** 해당 인허가를 "의제처리 검토"로 표시 (삭제 안 함). `condition` 은 `project.*` 만 사용 |
+| LAW_COVERAGE | 구축 완료가 아닌 분야는 `trigger_condition` 이 참/불명인 설비가 있으면 "법령 DB 미구축" |
+
+---
+
+## 7. 설계 기준 (DESIGN_REQ_DB) — 안전거리 · 이격 · 방폭 · 매설 (보완 2·3·4)
+
+### 7.1 평가 순서
+
+```
+적용조건(condition) 거짓 → 출력 안 함 / 값 없음 → 추가 정보 필요
+→ 예외조건(exception_condition) 참 → "적용 제외" (근거 유지)
+→ value_type = EXPERT → "전문 검토 필요" (값 미출력)
+→ 전문 검토 조건(expert_condition) 참 → "전문 검토 필요" / 값 없음 → "추가 정보 필요" (둘 다 값 미출력)
+→ 완화조건(relaxation_condition) 참 → 완화 기준값(relaxation_value_expr / relaxation_value)
+→ 기준값(value_expr / value) 산정
+→ 계획값 변수(actual_var)가 있으면 MIN/MAX/EQ 비교 → 적합 / 부적합 / 계획값 미입력
+```
+
+### 7.2 거리 측정 필드 (보완 3) — 독립 필드로 관리
+
+| 컬럼 | 예 |
+|---|---|
+| `base_facility` 기준 설비 | 저장설비 |
+| `target_facility` 비교 대상 시설 | (법령상 보호시설 구분) |
+| `measure_from` / `measure_to` 측정 시작점 / 종료점 | 저장설비 외면 → 건축물 외벽, 배관 상단 → 노면, 배관 외면 → 타 매설물 외면 |
+| `measure_method` 측정방법 | 수평거리 / 수직거리 / 최단거리(직선) / 지표면·노면 기준 깊이 |
+| `exception_condition` · `exception_text` | 예외 |
+| `relaxation_condition` · `relaxation_value(_expr)` · `relaxation_text` | 완화 (예: 방호벽·보호판 설치) |
+| `actual_var` | 계획값 변수 (예: `asset.nearest_protected_m`, `asset.burial_depth_m`, `asset.vertical_clearance_m`) |
+
+### 7.3 매설배관 예 (가상 값)
+
+| req_id | condition | 값 | 측정 | 완화/예외 | actual_var |
+|---|---|---|---|---|---|
+| BD-01 | `asset.pipe_install == '지하매설' and asset.inside_site == false` | MIN 1.2 | 배관 상단 → 노면 | 완화 `asset.protection_plate == true` → 0.9 | `asset.burial_depth_m` |
+| BD-04 | `… and asset.road_crossing == true and asset.vehicle_traffic == true` | MIN 1.5 | 배관 상단 → 노면 | 예외 `asset.protection_pipe == true` | `asset.burial_depth_m` |
+| BD-03 | `… and asset.utility_relation in ['교차', '평행 및 교차']` | MIN 0.3 | 수직거리 | | `asset.vertical_clearance_m` |
+| BD-05 | `… and asset.utility_relation in ['평행', '평행 및 교차']` | MIN 1.0 | 수평거리 | | `asset.horizontal_clearance_m` |
+| BD-06 | `asset.pipe_install == '지하매설' and asset.rail_crossing == true` | EXPERT | | | |
+
+`asset.depth_reference`(측정 기준점)와 DB의 `measure_from`이 다르면 계획값을 DB 기준점으로 환산해 입력하십시오. 조건에 `asset.depth_reference == '배관 상단'`을 넣어 기준점이 다를 때 "추가 정보 필요/비적용"이 되도록 할 수도 있습니다.
+
+### 7.4 방폭 위험장소 (보완 4)
+
+위험장소 범위처럼 누출률·환기·희석에 따라 계산이 필요한 기준은 **임의 반경을 출력하지 않도록** 작성합니다.
+
+```
+# 방법 1: 항상 전문 계산
+value_type = EXPERT,  condition = fluid.flammable and asset.release_grade in ['연속', '1차']
+
+# 방법 2: 법령·기준이 정한 단순 조건에서만 값 출력, 나머지는 전문 검토
+expert_condition = not (asset.release_grade == '2차' and asset.ventilation_type == '자연환기' and asset.dilution_degree == '고희석')
+value_expr       = (법령·기준의 단순 조건 값)
+```
+
+누출등급·환기 등이 입력되지 않으면 expert_condition 판단이 불가하므로 값을 출력하지 않고 "추가 정보 필요"가 됩니다.
+
+### 7.5 안전거리 계산식 (가상 계수)
+
+```
+value_expr: round(if(asset.storage_kg < 1000, 8, if(asset.storage_kg < 10000, 12, 12 + 4 * cbrt(asset.storage_kg / 10000))), 1)
+relaxation_condition: asset.protective_wall == true
+relaxation_value_expr: round(<위 식> * 0.5, 1)
+```
+
+---
+
+## 8. 법정 제출기한 · 처리기간 (보완 8·9)
+
+### 8.1 PERMIT_DEADLINE
 
 | 컬럼 | 값 |
 |---|---|
-| `milestone` | 기준공정 코드: `START`(착공) `FABRICATION` `INSTALLATION` `WELDING` `BURIAL`(매설) `CONCEAL` `PRESSURE_TEST` `COMPLETION` `COMMISSIONING` `USE_START`(사용개시) `OPERATION_START` `CHANGE_EVENT` `PRIOR_APPROVAL`(선행 인허가 승인일) `CERT_EXPIRY`(증명서 유효기간) 등 |
-| `offset_days` · `direction` | N일 · `BEFORE`(전) / `AFTER`(후) |
-| `day_type` | `CALENDAR`(달력일) / `BUSINESS`(영업일: 토·일 및 HOLIDAY DB 제외) |
-| `requirement_kind` | `SUBMIT`(기준일까지 **제출**) / `APPROVE`(기준일까지 **승인 완료**) |
-| `prior_permit_code` | `milestone = PRIOR_APPROVAL`일 때 선행 인허가 코드 |
+| `milestone` | 기준공정 코드 (START 착공, INSTALLATION 설치, BURIAL 매설, USE_START 사용개시, PRIOR_APPROVAL 선행 승인일 …) |
+| `offset_days` + `offset_unit` | 기간 수 + **DAY / MONTH / YEAR** (보완 9) |
+| `direction` | BEFORE / AFTER |
+| `day_type` | CALENDAR / BUSINESS (영업일은 DAY 단위만 — 업로드 시 검증) |
+| `requirement_kind` | SUBMIT 제출 / APPROVE 승인 완료 |
+| `boundary` | **BY_DATE** 산정일 당일까지 / **BEFORE_EVENT** 기준 행위 개시 전 (보완 8) |
+| `end_on_holiday` | NONE / NEXT_BUSINESS / PREV_BUSINESS (법적 근거에 따라) |
+| `condition` | 조건별 기한 (보완 9). 인허가에 연결된 설비 중 하나라도 참이면 적용. 값 없음 → "조건 확인 필요", 해당 행 미산정 |
 
-법정 처리기간은 `PERMIT_PROCESSING_TIME`에 **따로** 입력합니다 (제출기한과 혼동 금지).
-
-### 7.2 계산식
+### 8.2 계산
 
 ```
-기준일          = 인허가에 연결된 Work Package 들의 해당 공정일 중 가장 이른 날
-                 (PRIOR_APPROVAL: 선행 인허가 실제 승인일, 없으면 승인 예상일)
-법정 제출기한   = 기준일 − N (BEFORE) 또는 + N (AFTER)       … SUBMIT 행 중 가장 이른 날
-승인 필요일     = 기준일 ∓ N                                 … APPROVE 행 중 가장 이른 날
-최종 제출 가능일 = 승인 필요일 − 법정 처리기간 − 예상 보완기간(회사 기준)
-내부 목표 제출일 = min(법정 제출기한, 최종 제출 가능일) − 내부 여유일(회사 기준)
-내부 검토 시작   = 내부 목표 제출일 − 내부 검토기간
-서류 준비 시작   = 내부 검토 시작 − 서류 준비기간
+기간 이동      = 기준일 ∓ N (일/영업일/개월/년, 개월은 말일 보정: 3/31 − 1개월 = 2/28)
+BEFORE_EVENT  → 위 결과의 전일 (영업일 계산이면 직전 영업일)
+end_on_holiday → 휴일이면 다음/직전 영업일
+법정 제출기한   = SUBMIT 행 중 가장 이른 날      승인 필요일 = APPROVE 행 중 가장 이른 날
+최종 제출 가능일 = 승인 필요일 − 처리기간 − 예상 보완기간(회사 기준)
+내부 목표 제출일 = min(법정 제출기한, 최종 제출 가능일) − 내부 여유일, 단 법적 선행 인허가 승인일 이후로 자동 배치
 승인 예상일     = (실제 제출일 또는 내부 목표 제출일) + 처리기간 + 예상 보완 + 보완요청 영향일
 ```
 
-- 내부 여유일·검토기간·준비기간·예상 보완기간은 프로젝트 설정의 회사 기준이며 법정 값이 아닙니다.
-- 처리기간 행이 여러 개면 가장 긴 값을 사용합니다.
-- 영업일 계산 대상 연도의 HOLIDAY가 비어 있으면 주말만 제외하고, 산정 근거에 경고가 표시됩니다.
-- 기한 DB가 없거나 기준 공정일이 입력되지 않으면 "일정 산정 불가"로 표시되고 날짜를 만들지 않습니다.
-- 실제 제출일·승인일은 공정일이 바뀌어도 변경되지 않으며, 이미 제출한 건은 "재검토 필요"로 표시됩니다.
+**"착공 전" vs "착공일까지"** (가상 예)
 
-### 7.3 착공일 이전 제출 / 승인 조건
-
-| 법령 요건 | 입력 (N은 조사값) |
-|---|---|
-| 착공 N일 전까지 **제출(신고)** | `milestone=START, direction=BEFORE, offset_days=N, requirement_kind=SUBMIT` |
-| 착공 전 **승인(허가) 완료** | `milestone=START, direction=BEFORE, offset_days=0, requirement_kind=APPROVE` |
-| 착공 N영업일 전 승인 | 위 + `day_type=BUSINESS` |
-| 선행 인허가 승인 후 N일 이내 제출 | `milestone=PRIOR_APPROVAL, prior_permit_code=<선행>, direction=AFTER, offset_days=N, requirement_kind=SUBMIT` |
-
-`APPROVE` 기한이 있는 인허가는 승인 전까지 실행 Dashboard의 "착공 제한" 항목으로 표시됩니다.
-
----
-
-## 8. 검사 일정 (PERMIT_INSPECTION)
-
-```
-검사 예정일   = 기준 공정일 ∓ timing_offset_days   (달력일)
-검사 신청기한 = 검사 예정일 − apply_lead_days       (lead_day_type: 달력일/영업일)
-```
-
-검사 시점(`milestone`)이 비어 있으면 착공일로 계산하지 않고 "산정 불가"로 둡니다 (담당자가 예정일 직접 입력).
-`insp_kind`: 제작검사 · 설치검사 · 중간검사 · **시공감리** · 내압시험 · 기밀시험 · 비파괴검사 · 완성검사 · 사용전검사 · 정기검사 등
-`insp_class`: 법정 검사 / 법정 시험 / 발주처 검사 / 자체 품질검사
-`condition`: 해당 인허가에 연결된 설비 중 하나라도 참이면 적용 (예: `asset.kind == 'LINE'`). 거짓이면 "해당 없음"으로 생성됩니다.
-
-**매설 전 검사조건**
-
-```
-PERMIT_INSPECTION : milestone=BURIAL, timing_direction=BEFORE, timing_offset_days=N,
-                    hold_point=Y, hold_restriction='(근거 조문)'
-PERMIT_SEQUENCE   : pred_type=INSPECTION, pred_code=<insp_code>, succ_type=MILESTONE, succ_code=BURIAL, relation=LEGAL
-```
-
-**사용 개시 전 완성검사 조건** (두 방법 중 법령 문구에 맞게)
-
-```
-방법 1 (공사 완료 후 N일 이내 검사): milestone=COMPLETION, timing_direction=AFTER, timing_offset_days=N
-방법 2 (사용 개시 N일 전까지 검사): milestone=USE_START,  timing_direction=BEFORE, timing_offset_days=N
-공통: hold_point=Y  +  PERMIT_SEQUENCE: INSPECTION <insp_code> → MILESTONE USE_START (LEGAL)
-```
-
-`hold_point=Y`는 **법적 제한 근거가 있을 때만** 입력합니다. 검사 완료 전까지 Hold Point로 표시됩니다.
-
----
-
-## 9. 인허가 선후행 관계 (PERMIT_SEQUENCE)
-
-| 관계 | pred_type / pred_code | succ_type / succ_code |
+| 법령 표현 | 입력 | 착공 2027-05-01 일 때 |
 |---|---|---|
-| 기술검토 후 허가 신청 | PERMIT / `P-KGS` | PERMIT / `P-GAS-MFG` |
-| 허가 완료 후 착공 | PERMIT / `P-GAS-MFG` | MILESTONE / `START` |
-| 검사 완료 후 매설 | INSPECTION / `I-GAS-MID` | MILESTONE / `BURIAL` |
-| 시험 완료 후 완성검사 | MILESTONE / `PRESSURE_TEST` | INSPECTION / `I-GAS-FIN` |
-| 완성검사 후 사용 개시 | INSPECTION / `I-GAS-FIN` | MILESTONE / `USE_START` |
+| 착공일까지 승인 | `START, BEFORE, 0, APPROVE, BY_DATE` | 2027-05-01 |
+| 착공 **전** 승인 | `START, BEFORE, 0, APPROVE, BEFORE_EVENT` | 2027-04-30 |
+| 착공 30일 전까지 제출 | `START, BEFORE, 30, DAY, SUBMIT, BY_DATE` | 2027-04-01 |
+| 착공 2개월 전까지 제출 | `START, BEFORE, 2, MONTH, SUBMIT` | 2027-03-01 |
+| 사용 개시 전 완성검사 승인 | `USE_START, BEFORE, 0, APPROVE, BEFORE_EVENT` | 사용개시 전일 |
 
-- `relation`: `LEGAL`(법적 필수 선행조건) / `INTERNAL`(회사 내부 업무 순서) — 화면에서 구분 표시됩니다.
-- `lag_days`: 선행 완료 후 최소 간격(일).
-- 비교 날짜: 선행 인허가 = 승인일(실제 → 예상), 후행 인허가 = 제출일(실제 → 내부 목표), 검사 = 완료/실제/예정일, 공정 = 관련 Work Package 공정일.
-- 선행 날짜 + lag > 후행 날짜이면 "충돌 N일"(지연 영향)로 표시됩니다. `LEGAL` + 후행 `START`이고 선행이 미완료이면 "착공 제한"으로 표시됩니다.
+**조건별 기한 · 처리기간** (가상 예)
+
+| ID | condition | 기간 |
+|---|---|---|
+| PT-CITY | `asset.road_crossing == false` | 처리기간 7영업일 |
+| PT-CITY-X | `asset.road_crossing == true` | 처리기간 10영업일 |
+| DL-CHEM | `comp_pct('NH3') >= 50` | 착공 30일 전 |
+| DL-CHEM-M | `asset.storage_kg >= 20000` | 착공 2개월 전 |
+
+처리기간 행이 여러 개 적용되면 가장 긴 기간을 사용합니다.
+
+### 8.3 일정 재조정 (보완 7)
+
+일정 산정 시 **가장 이른 제출 가능일** = max(오늘, 법적 선행 인허가 승인일) 을 기준으로 법정기한 준수 여부를 검사합니다.
+
+| 상황 | 표시 | 재조정안 |
+|---|---|---|
+| 가장 이른 제출일 > 법정 제출기한 | 착공일 조정 필요 / 공정일 조정 필요(공정명) / 선행 절차 조정 필요 | 기준 공정일을 역산한 날짜 이후로 조정 |
+| 가장 이른 승인 가능일 > 승인 필요일 | 위와 동일 | `기준공정 ≥ 가장 이른 승인일 ± N (+1일 BEFORE_EVENT)` |
+| 선행 절차보다 후속이 먼저 배치 (PERMIT_SEQUENCE) | 선후행 충돌 / 착공일 조정 필요 | ① 후행 공정·제출일을 선행 완료 이후로 ② 선행 인허가를 언제까지 제출하면 되는지 ③ 처리기간상 불가하면 착공일 조정 필요 |
+| 내부 목표 제출일 경과 (법정기한은 가능) | 내부 일정 재조정 필요 | 즉시 제출 |
+
+재조정안은 실행 Dashboard 경고, **인허가 통합 Schedule → 일정 재조정안**, 인허가 카드 "제출기한 · 일정" 탭, Work Package 목록에 표시되며, 공정일 조정안은 담당자 확인 후 **[적용]** 버튼으로 Work Package에 반영할 수 있습니다 (실제 제출·승인일은 변경되지 않음).
 
 ---
 
-## 10. 제출서류 조건 (PERMIT_DOCUMENT)
+## 9. 검사 일정 (PERMIT_INSPECTION)
 
-`requirement`: 필수 / 조건부 / 선택. 조건부만 `condition`을 평가하며, 인허가에 연결된 설비 중 하나라도 참이면 "충족"입니다. 충족되지 않은 조건부 서류는 준비율 계산에서 빠지고, 값이 없으면 "확인 필요"로 준비율에 포함됩니다. `common_doc_type`을 지정하면 프로젝트 공통 문서함의 같은 유형 문서가 자동으로 연결됩니다.
+```
+검사 예정일   = 기준 공정일 ∓ timing_offset_days
+검사 신청기한 = 검사 예정일 − apply_lead_days (lead_day_type)
+```
+
+| 조건 | 입력 |
+|---|---|
+| 매설 전 검사 | `milestone=BURIAL, timing_direction=BEFORE, hold_point=Y` + PERMIT_SEQUENCE `INSPECTION → MILESTONE BURIAL (LEGAL, BEFORE_EVENT)` |
+| 사용 개시 전 완성검사 | `milestone=USE_START, BEFORE, N` 또는 `milestone=COMPLETION, AFTER, N` + `hold_point=Y` + PERMIT_SEQUENCE `INSPECTION → MILESTONE USE_START` |
+
+검사 시점이 비어 있으면 착공일로 계산하지 않고 "산정 불가"입니다.
 
 ---
 
-## 11. 작성 · 검증 절차
+## 10. 인허가 선후행 (PERMIT_SEQUENCE)
 
-1. `DB_Import_Template.xlsx`에 작성 → `data_class=REAL`, `verification_status`, `source_ref`, `effective_date` 기재.
-2. 프로그램 **Database → Rule Engine → 조건식 시험기**에서 조건식을 실제 설비로 평가해 봅니다.
-3. **Excel Import / Export**에서 업로드 → 검증 결과 확인 (오류가 하나라도 있으면 반영 안 됨) → DB 반영.
-4. 시험용 프로젝트에서 판정 실행 → "판정 결과 → 근거" 버튼으로 규칙별 평가 과정을 확인합니다.
-5. **법령 버전 관리 → 현재 DB 버전 저장**.
+| 관계 | pred | succ | boundary |
+|---|---|---|---|
+| 기술검토 승인 후 (당일 가능) 허가 신청 | PERMIT `P-KGS` | PERMIT `P-GAS-MFG` | BY_DATE |
+| 허가 완료 후 착공 | PERMIT `P-GAS-MFG` | MILESTONE `START` | BEFORE_EVENT |
+| 검사 완료 후 매설 | INSPECTION `I-MID` | MILESTONE `BURIAL` | BEFORE_EVENT |
+| 시험 완료 후 완성검사 | MILESTONE `PRESSURE_TEST` | INSPECTION `I-FIN` | BY_DATE |
+| 완성검사 후 사용 개시 | INSPECTION `I-FIN` | MILESTONE `USE_START` | BEFORE_EVENT |
 
-`DB_Sample_Data.xlsx`의 `CASE_` 시트는 위 과정을 TEST 데이터로 실제 실행한 결과입니다 (수소 저장설비 / 도시가스 지하 매설배관 / 암모니아 취급설비).
+- `relation`: LEGAL(법적 필수) / INTERNAL(회사 내부 순서). LEGAL 선행 인허가는 후속 인허가의 내부 목표 제출일에 자동 반영됩니다.
+- `boundary`: BEFORE_EVENT(기본) = 선행 완료 **다음 날**부터 후행 가능, BY_DATE = 같은 날 허용.
+- 같은 코드의 인허가가 여러 건이면 설비·Work Package를 공유하는 건끼리만 비교합니다.
 
-## 12. 자주 하는 실수
+---
+
+## 11. 제출서류 (PERMIT_DOCUMENT)
+
+조건부 서류는 인허가에 연결된 설비 중 하나라도 `condition`이 참이면 "충족". 미충족은 준비율에서 제외, 값 없음은 "확인 필요"로 포함됩니다.
+
+---
+
+## 12. 작성 · 검증 절차
+
+1. `DB_Import_Template.xlsx` 작성 — `data_class=REAL`, `verification_status`(검증 끝나면 **검증 완료**), `source_ref`, `effective_date`.
+2. 새 입력값이 필요하면 VARIABLE_DEF 시트(또는 Database → Variable DB)에 먼저 등록.
+3. Database → Rule Engine → 조건식 시험기로 실제 설비 대상 평가.
+4. Excel Import → 검증 결과 확인 (오류가 있으면 반영 안 됨) → DB 반영.
+5. 시험 프로젝트에서 "검증 전 법령 데이터 포함"을 켜고 검토 판정 → 근거 확인 → 검증 완료 처리 → 옵션 끄고 운영 판정.
+6. 법령 버전 저장.
+
+## 13. 자주 하는 실수
 
 | 실수 | 결과 | 바르게 |
 |---|---|---|
-| `storage_kg >= 1000` (접두어 없음) | 없는 변수 → 추가 정보 필요 | `agg.storage_kg >= 1000` 또는 `asset.storage_kg` |
-| 문자 비교에 따옴표 없음 `asset.pipe_install == 지하매설` | 구문 오류 (업로드 거부) | `'지하매설'` |
+| `storage_kg >= 1000` | 없는 변수 → 추가 정보 필요 | `agg.storage_kg` / `asset.storage_kg` |
+| 따옴표 없는 문자 | 구문 오류 (업로드 거부) | `'지하매설'` |
 | 숫자 칸에 `30일`, `1.2m` | 단위 오류 (업로드 거부) | `30`, `1.2` |
-| 묶음 평가(SITE 등)에서 `asset.*` 사용 | 설비 2개 이상이면 추가 정보 필요 | `agg.*` 사용 |
-| 경계값 중복 (`>= 1000` 과 `<= 1000`) | 같은 설비가 두 구간에 해당 | `>=` / `<` 로 겹치지 않게 |
-| `milestone` 미입력 검사 | 검사 일정 산정 불가 | 법정 검사 시점 공정 코드 입력 |
-| 허용값 철자 차이 (`적용대상`) | 허용값 오류 (업로드 거부) | 목록에서 선택 (`적용 대상`) |
+| 묶음 평가에서 `asset.*` | 추가 정보 필요 | `agg.*` |
+| 경계값 중복 | 두 구간 동시 해당 | `>=` / `<` |
+| 혼합물 성분을 Nm³ 로 입력 | 합산 불완전 | 질량 단위로 입력 |
+| 방폭 범위를 고정값으로 입력 | 근거 없는 반경 출력 위험 | `EXPERT` 또는 `expert_condition` |
+| 개월 단위에 BUSINESS | 업로드 거부 | CALENDAR |
+| 검증 끝났는데 `미검증` 그대로 | 운영 판정에서 제외 | `검증 완료` 로 변경 |
+| Variable DB 변수명 `Road-Type` | 업로드 거부 | `road_type` |

@@ -3,7 +3,9 @@ import { all, get, run, now, tx, nextCode } from '../db.js';
 import { assertProject, visibleProjectIds, isAdmin, HttpError, PROJECT_ROLES } from '../auth.js';
 import { PROJECT_FIELDS, PROJECT_SETTING_FIELDS, FLUID_FIELDS, ASSET_FIELDS } from '../../shared/projectSchema.js';
 import { PERMIT_DONE_STATUS } from '../../shared/schema.js';
-import { pickFields, insertSql, updateSql, ah } from '../util.js';
+import { pickFields, insertSql, updateSql, ah, pickExt } from '../util.js';
+import { variableDefs } from '../master.js';
+import { parseExt } from '../engine.js';
 import { logHistory, logChanges } from '../history.js';
 import { checkDesignChanges, deriveDesignRequirements } from '../engine.js';
 
@@ -14,7 +16,7 @@ function cleanSettings(row) {
   for (const f of PROJECT_SETTING_FIELDS) {
     if (f.name in row && row[f.name] == null) {
       if (f.name === 'law_basis_date') continue;
-      if (f.name === 'use_test_data') row[f.name] = 0; else delete row[f.name];
+      if (f.name === 'use_test_data' || f.name === 'allow_unverified') row[f.name] = 0; else delete row[f.name];
     }
   }
   return row;
@@ -43,6 +45,7 @@ r.get('/projects', ah((req, res) => {
 r.post('/projects', ah((req, res) => {
   if (req.user.role === 'VIEWER') throw new HttpError(403, '조회 권한 사용자는 프로젝트를 등록할 수 없습니다.');
   const row = cleanSettings(pickFields([...PROJECT_FIELDS, ...PROJECT_SETTING_FIELDS], req.body, { partial: false }));
+  if ('ext' in req.body) row.ext = pickExt(variableDefs(), ['PROJECT'], req.body.ext);
   const id = tx(() => {
     const year = new Date().getFullYear();
     const pid = nextCode('GLOBAL', `PJ-${year}`, 4);
@@ -58,7 +61,7 @@ r.post('/projects', ah((req, res) => {
 r.get('/projects/:pid', ah((req, res) => {
   const role = assertProject(req.user, req.params.pid);
   const p = get('SELECT * FROM projects WHERE id = ?', req.params.pid);
-  res.json({ ...p, my_role: role, stats: projectStats(p.id) });
+  res.json({ ...p, ext: parseExt(p.ext), my_role: role, stats: projectStats(p.id) });
 }));
 
 r.put('/projects/:pid', ah((req, res) => {
@@ -67,6 +70,7 @@ r.put('/projects/:pid', ah((req, res) => {
   if (settings && role !== 'OWNER') throw new HttpError(403, '프로젝트 설정은 프로젝트 OWNER만 변경할 수 있습니다.');
   const before = get('SELECT * FROM projects WHERE id = ?', req.params.pid);
   const row = cleanSettings(pickFields([...PROJECT_FIELDS, ...PROJECT_SETTING_FIELDS], req.body));
+  if ('ext' in req.body) row.ext = pickExt(variableDefs(), ['PROJECT'], req.body.ext);
   if (!Object.keys(row).length) return res.json(before);
   row.updated_at = now();
   const { sql, values } = updateSql('projects', row);
@@ -115,6 +119,28 @@ r.get('/projects/:pid/history', ah((req, res) => {
 }));
 
 /* ------------------------- 유체 / 설비 / 배관 ------------------------- */
+/** 혼합 성분 입력 검증 */
+function cleanComponents(list) {
+  if (!Array.isArray(list)) throw new HttpError(400, 'components 형식 오류');
+  const out = [];
+  list.forEach((c, i) => {
+    if (!c || (!c.component_code && !c.component_name)) return;
+    const num = (v, label) => {
+      if (v === '' || v == null) return null;
+      const n = Number(v);
+      if (!Number.isFinite(n) || n < 0 || n > 100) throw new HttpError(400, `성분 ${i + 1}: ${label}는 0~100 숫자`);
+      return n;
+    };
+    out.push({ component_code: c.component_code || null, component_name: c.component_name || null, wt_pct: num(c.wt_pct, 'wt%'), vol_pct: num(c.vol_pct, 'vol%'), sort_order: i + 1 });
+  });
+  const wt = out.reduce((a, c) => a + (c.wt_pct || 0), 0);
+  if (wt > 100.5) throw new HttpError(400, `성분 wt% 합계가 100을 초과합니다 (${wt})`);
+  return out;
+}
+function saveComponents(fluidId, comps) {
+  run('DELETE FROM p_fluid_component WHERE fluid_id = ?', fluidId);
+  for (const c of comps) run('INSERT INTO p_fluid_component(fluid_id, component_code, component_name, wt_pct, vol_pct, sort_order) VALUES(?,?,?,?,?,?)', fluidId, c.component_code, c.component_name, c.wt_pct, c.vol_pct, c.sort_order);
+}
 const MODULES = ['eng', 'exe'];
 const modKey = (m) => { if (!MODULES.includes(m)) throw new HttpError(404, 'module'); return m.toUpperCase(); };
 
@@ -135,7 +161,8 @@ r.get('/projects/:pid/:module/fluids', ah((req, res) => {
   const m = modKey(req.params.module);
   res.json(all(`SELECT f.*, (SELECT COUNT(*) FROM p_asset a WHERE a.fluid_id = f.id AND a.deleted = 0) asset_count,
     (SELECT sync_status FROM design_exe_mapping d WHERE d.entity = 'FLUID' AND d.exe_id = f.id) sync_status
-    FROM p_fluid f WHERE project_id = ? AND module = ? AND deleted = 0 ORDER BY fluid_uid`, req.params.pid, m));
+    FROM p_fluid f WHERE project_id = ? AND module = ? AND deleted = 0 ORDER BY fluid_uid`, req.params.pid, m)
+    .map((f) => ({ ...f, ext: parseExt(f.ext), components: all('SELECT * FROM p_fluid_component WHERE fluid_id = ? ORDER BY sort_order, id', f.id) })));
 }));
 
 r.post('/projects/:pid/:module/fluids', ah((req, res) => {
@@ -144,9 +171,12 @@ r.post('/projects/:pid/:module/fluids', ah((req, res) => {
   const body = { ...req.body };
   if (!body.fluid_uid) body.fluid_uid = nextCode(`${req.params.pid}:${m}`, 'F', 3);
   const row = pickFields(FLUID_FIELDS, body, { partial: false });
+  if ('ext' in body) row.ext = pickExt(variableDefs(), ['FLUID'], body.ext);
+  const comps = 'components' in body ? cleanComponents(body.components) : null;
   if (get('SELECT 1 FROM p_fluid WHERE project_id = ? AND module = ? AND fluid_uid = ? AND deleted = 0', req.params.pid, m, row.fluid_uid)) throw new HttpError(400, `Fluid ID 중복: ${row.fluid_uid}`);
   const { sql, values } = insertSql('p_fluid', { ...row, project_id: req.params.pid, module: m, created_at: now(), updated_at: now(), updated_by: req.user.display_name });
   const id = Number(run(sql, ...values).lastInsertRowid);
+  if (comps) saveComponents(id, comps);
   logHistory({ projectId: req.params.pid, entity: 'FLUID', entityId: id, action: 'CREATE', note: `${m} ${row.fluid_uid}`, user: req.user.display_name });
   afterDataChange(req.params.pid, m, [], req.user.display_name);
   res.json(get('SELECT * FROM p_fluid WHERE id = ?', id));
@@ -158,10 +188,19 @@ r.put('/projects/:pid/:module/fluids/:id', ah((req, res) => {
   const before = get('SELECT * FROM p_fluid WHERE id = ? AND project_id = ? AND module = ?', req.params.id, req.params.pid, m);
   if (!before) throw new HttpError(404, '유체 없음');
   const row = pickFields(FLUID_FIELDS, req.body);
+  if ('ext' in req.body) row.ext = pickExt(variableDefs(), ['FLUID'], req.body.ext);
+  const comps = 'components' in req.body ? cleanComponents(req.body.components) : null;
   row.updated_at = now(); row.updated_by = req.user.display_name;
   const { sql, values } = updateSql('p_fluid', row);
   run(sql, ...values, before.id);
   logChanges({ projectId: req.params.pid, entity: 'FLUID', entityId: before.id, before, after: row, user: req.user.display_name });
+  if (comps) {
+    const old = all('SELECT component_code, component_name, wt_pct, vol_pct FROM p_fluid_component WHERE fluid_id = ? ORDER BY sort_order, id', before.id);
+    if (JSON.stringify(old) !== JSON.stringify(comps.map(({ component_code: a, component_name: b, wt_pct: c, vol_pct: d }) => ({ component_code: a, component_name: b, wt_pct: c, vol_pct: d })))) {
+      saveComponents(before.id, comps);
+      logHistory({ projectId: req.params.pid, entity: 'FLUID', entityId: before.id, action: 'UPDATE', field: 'components', before: JSON.stringify(old), after: JSON.stringify(comps), user: req.user.display_name });
+    }
+  }
   afterDataChange(req.params.pid, m, all('SELECT id FROM p_asset WHERE fluid_id = ?', before.id).map((x) => x.id), req.user.display_name);
   res.json(get('SELECT * FROM p_fluid WHERE id = ?', before.id));
 }));
@@ -187,7 +226,7 @@ r.get('/projects/:pid/:module/assets', ah((req, res) => {
     FROM p_asset a LEFT JOIN p_fluid f ON f.id = a.fluid_id WHERE a.project_id = ? AND a.module = ? AND a.deleted = 0`;
   const p = [req.params.pid, m];
   if (req.query.kind) { sql += ' AND a.asset_kind = ?'; p.push(req.query.kind); }
-  res.json(all(`${sql} ORDER BY a.asset_kind, a.tag_no`, ...p));
+  res.json(all(`${sql} ORDER BY a.asset_kind, a.tag_no`, ...p).map((a) => ({ ...a, ext: parseExt(a.ext) })));
 }));
 
 function validateAssetFluid(pid, m, fluidId) {
@@ -201,6 +240,7 @@ r.post('/projects/:pid/:module/assets', ah((req, res) => {
   const kind = req.body.asset_kind;
   if (!['EQUIPMENT', 'LINE'].includes(kind)) throw new HttpError(400, 'asset_kind 필요');
   const row = pickFields(ASSET_FIELDS, req.body, { partial: false });
+  if ('ext' in req.body) row.ext = pickExt(variableDefs(), ['ASSET', kind], req.body.ext);
   validateAssetFluid(req.params.pid, m, row.fluid_id);
   if (get('SELECT 1 FROM p_asset WHERE project_id = ? AND module = ? AND tag_no = ? AND deleted = 0', req.params.pid, m, row.tag_no)) throw new HttpError(400, `Tag/Line No. 중복: ${row.tag_no}`);
   const { sql, values } = insertSql('p_asset', { ...row, asset_kind: kind, project_id: req.params.pid, module: m, created_at: now(), updated_at: now(), updated_by: req.user.display_name });
@@ -217,6 +257,7 @@ r.put('/projects/:pid/:module/assets/:id', ah((req, res) => {
   const before = get('SELECT * FROM p_asset WHERE id = ? AND project_id = ? AND module = ?', req.params.id, req.params.pid, m);
   if (!before) throw new HttpError(404, '설비/배관 없음');
   const row = pickFields(ASSET_FIELDS, req.body);
+  if ('ext' in req.body) row.ext = pickExt(variableDefs(), ['ASSET', before.asset_kind], req.body.ext);
   if ('fluid_id' in row) validateAssetFluid(req.params.pid, m, row.fluid_id);
   if (row.tag_no && row.tag_no !== before.tag_no && get('SELECT 1 FROM p_asset WHERE project_id = ? AND module = ? AND tag_no = ? AND deleted = 0', req.params.pid, m, row.tag_no)) throw new HttpError(400, `Tag/Line No. 중복: ${row.tag_no}`);
   row.updated_at = now(); row.updated_by = req.user.display_name;

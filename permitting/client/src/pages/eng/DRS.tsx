@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { api, download } from '../../api';
 import { useProject } from '../../App';
 import { useData, Badge, TestBadge, fmtDT } from '../../ui/core';
-import { valueText } from './Requirements';
+import { valueText, measureText, notesOf } from './Requirements';
 
 export default function DRS() {
   const { project } = useProject();
@@ -38,10 +38,10 @@ export default function DRS() {
                 <span className="k">설치</span><span>{a.install_env || '-'} · {a.pipe_install || ''} · 사업소 {a.inside_site == null ? '?' : a.inside_site ? '내' : '외'}</span>
                 <span className="k">법적 시설</span><span>{a.legal_facility || '-'} / {a.facility_group || '-'}</span>
               </div>
-              <table className="tbl"><thead><tr><th>분류</th><th>요구조건</th><th>판정</th><th>기준값</th><th>내용</th><th>법적 근거</th><th>필요 정보</th><th>확인</th></tr></thead>
+              <table className="tbl"><thead><tr><th>분류</th><th>요구조건</th><th>판정</th><th>기준값</th><th>측정 기준</th><th>적합성</th><th>내용</th><th>법적 근거</th><th>필요 정보 · 비고</th><th>확인</th></tr></thead>
                 <tbody>{rows.map((r) => (
-                  <tr key={r.id}><td>{r.category}</td><td>{r.title} <TestBadge dc={r.data_class} /></td><td><Badge s={r.result} /></td><td className="nowrap">{valueText(r)}</td><td className="small">{r.requirement_text}</td><td className="small">{r.law_ref}</td><td className="small">{JSON.parse(r.missing || '[]').join(', ')}</td><td>{r.confirmed ? '✓' : ''}</td></tr>))}
-                  {!rows.length && <tr><td className="empty" colSpan={8}>도출된 요구조건 없음 (도출 미실행 또는 Design Requirement DB 미구축 — "요구조건 없음"을 의미하지 않음)</td></tr>}</tbody></table>
+                  <tr key={r.id}><td>{r.category}</td><td>{r.title} <TestBadge dc={r.data_class} /></td><td><Badge s={r.result} /></td><td className="nowrap">{valueText(r)}</td><td className="small">{measureText(r)}</td><td>{r.compliance ? <Badge s={r.compliance} /> : ''}</td><td className="small">{r.requirement_text}</td><td className="small">{r.law_ref}</td><td className="small">{[...JSON.parse(r.missing || '[]'), ...notesOf(r)].join(' / ')}</td><td>{r.confirmed ? '✓' : ''}</td></tr>))}
+                  {!rows.length && <tr><td className="empty" colSpan={10}>도출된 요구조건 없음 (도출 미실행 또는 Design Requirement DB 미구축 — "요구조건 없음"을 의미하지 않음)</td></tr>}</tbody></table>
             </div>
           </div>
         );

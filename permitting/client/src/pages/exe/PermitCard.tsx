@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../../api';
-import { useData, useRun, Badge, TestBadge, Tabs, Loading, fmtDT, Progress, Modal, fieldLabel } from '../../ui/core';
+import { useData, useRun, Badge, TestBadge, Tabs, Loading, fmtDT, Progress, Modal, fieldLabel, periodLabel } from '../../ui/core';
 import { Form } from '../../ui/form';
 import { DataTable } from '../../ui/table';
 import { PERMIT_EDIT_FIELDS, PERMIT_STATUS, APPLICABILITY, EVAL_SCOPE_LABEL, DEADLINE_REQUIREMENT_LABEL } from '../../shared';
 import { DocItemModal, InspectionModal, SupplementModal, CertModal } from './modals';
+import { ProposalList } from './Proposals';
 
 export function PermitCard({ pid, p, open, onToggle, onChanged, canEdit, assets, wps }: any) {
   const ref = useRef<HTMLDivElement>(null);
@@ -15,7 +16,7 @@ export function PermitCard({ pid, p, open, onToggle, onChanged, canEdit, assets,
         <span>{open ? '▾' : '▸'}</span>
         <span className="mono small">{p.permit_uid}</span>
         <div>
-          <div style={{ fontWeight: 700 }}>{p.name} <TestBadge dc={p.data_class} /> {p.needs_review ? <Badge s="재검토 필요" tone="orange" /> : null} {p.manual ? <span className="tag">수동</span> : null}</div>
+          <div style={{ fontWeight: 700 }}>{p.name} <TestBadge dc={p.data_class} /> {p.adjust_status ? <Badge s={p.adjust_status} /> : null} {p.needs_review ? <Badge s="재검토 필요" tone="orange" /> : null} {p.manual ? <span className="tag">수동</span> : null}</div>
           <div className="small muted">{p.category} · {p.permit_type} · {p.unit_label} {p.assets?.length ? `· ${p.assets.map((a: any) => a.tag_no).join(', ')}` : ''}</div>
         </div>
         <div><div className="pc-k">판정</div><Badge s={p.applicability} />{p.confirmed_by ? <div className="small muted">확인: {p.confirmed_by}</div> : <div className="small" style={{ color: 'var(--orange)' }}>담당자 미확인</div>}</div>
@@ -45,6 +46,8 @@ export function PermitDetail({ pid, id, onChanged, canEdit, assets, wps }: any) 
     <div>
       {p.needs_review ? <div className="banner warn row">⚠ 재검토 필요: {p.review_reason}<div style={{ flex: 1 }} />{canEdit && <button className="btn sm" onClick={async () => { const note = prompt('검토 결과 메모'); if (note === null) return; await run(() => api.post(`/projects/${pid}/permits/${id}/ack-review`, { note }), '재검토 완료'); changed(); }}>검토 완료</button>}</div> : null}
       {p.data_class === 'TEST' || p.data_class === 'MIXED' ? <div className="banner test">테스트(TEST) 법령 데이터 기반 판정 — 실제 인허가 판단에 사용 금지</div> : null}
+      {p.data_class === 'UNVERIFIED' ? <div className="banner warn">검증 완료되지 않은 법령 데이터가 포함된 검토용 판정 — 운영 판정에 사용 금지</div> : null}
+      {p.adjust_status ? <div className="banner danger"><b>{p.adjust_status}</b> — 일정 재조정안은 "제출기한 · 일정" 탭에서 확인·적용할 수 있습니다.</div> : null}
       <Tabs tabs={tabs} value={tab} onChange={setTab} />
       {tab === 'info' && <InfoTab pid={pid} p={p} canEdit={canEdit} onSaved={changed} assets={assets} wps={wps} />}
       {tab === 'basis' && <BasisTab pid={pid} p={p} canEdit={canEdit} onSaved={changed} />}
@@ -181,7 +184,7 @@ function BasisTab({ pid, p, canEdit, onSaved }: any) {
             <div key={t} style={{ marginTop: 8 }}><b className="small">{t}</b>
               <table className="tbl"><tbody>{(snap[t] || []).map((r: any, i: number) => (
                 <tr key={i}><td className="mono small">{r.rule_id || r.exemption_id || r.deadline_id || r.proc_id} <span className="muted">rev{r._rev}</span></td>
-                  <td className="small">{r.condition ? <span className="mono">{r.condition}</span> : null}{r.milestone ? `${r.milestone} ${r.direction} ${r.offset_days}${r.day_type === 'BUSINESS' ? '영업일' : '일'} · ${DEADLINE_REQUIREMENT_LABEL[r.requirement_kind]}` : ''}{r.processing_days != null ? `처리기간 ${r.processing_days}${r.day_type === 'BUSINESS' ? '영업일' : '일'}` : ''}
+                  <td className="small">{r.condition ? <span className="mono">{r.condition}</span> : null}{r.milestone ? `${r.milestone} ${r.direction} ${periodLabel(r.offset_days, r.offset_unit || 'DAY', r.day_type)} · ${DEADLINE_REQUIREMENT_LABEL[r.requirement_kind]}${r.boundary === 'BEFORE_EVENT' ? ' · 행위 개시 전 완료' : ''}${r.condition ? ` · 조건 ${r.condition}` : ''}` : ''}{r.processing_days != null ? `처리기간 ${periodLabel(r.processing_days, r.processing_unit || 'DAY', r.day_type)}${r.condition ? ` · 조건 ${r.condition}` : ''}` : ''}
                     <div className="muted">{r.reason_text} {r.law_id} {r.article} · {r.source_ref} · {r.verification_status}</div></td></tr>))}
                 {!(snap[t] || []).length && <tr><td className="muted small">(없음)</td></tr>}</tbody></table></div>))}
         </> : <p className="muted small">수동 등록 건 — DB 근거 없음</p>}
@@ -199,11 +202,13 @@ function ScheduleTab({ pid, p, canEdit, onSaved }: any) {
       <div>
         <table className="tbl"><tbody>
           {[['기준 공정', `${p.milestone_label || '-'} ${p.milestone_date || ''}`], ['기한 성격', p.deadline_kind ? DEADLINE_REQUIREMENT_LABEL[p.deadline_kind] : '-'], ['법정 제출기한', p.legal_deadline], ['승인 필요일', p.approval_required_date],
-            ['법정 처리기간', p.legal_processing_days != null ? `${p.legal_processing_days}${p.processing_day_type === 'BUSINESS' ? '영업일' : '일'}` : '-'], ['서류 준비 시작 (내부)', p.prep_start], ['내부 검토 시작 (내부)', p.review_start],
+            ['법정 처리기간', p.legal_processing_days != null ? periodLabel(p.legal_processing_days, p.processing_day_type) : '-'], ['서류 준비 시작 (내부)', p.prep_start], ['내부 검토 시작 (내부)', p.review_start],
             ['내부 목표 제출일', p.internal_target_submit], ['승인 예상일', p.approval_target], ['내부 목표 승인일', p.internal_target_approval], ['실제 제출일', p.actual_submit], ['실제 승인일', p.actual_approval]].map(([k, val]) => (
             <tr key={k as string}><td className="muted" style={{ width: 180 }}>{k}</td><td><b>{val || '-'}</b></td></tr>))}
           <tr><td className="muted">산정 상태</td><td><Badge s={p.schedule_status} /> {p.flag && <Badge s={p.flag.flag} tone={p.flag.flag === '기한 초과' ? 'red' : 'orange'} />}</td></tr>
         </tbody></table>
+        <h3 style={{ margin: '10px 0 4px' }}>일정 재조정안 {p.adjust_status ? <Badge s={p.adjust_status} /> : null}</h3>
+        <ProposalList pid={pid} items={p.adjust_proposal || []} canEdit={canEdit} onApplied={onSaved} />
         <h3 style={{ margin: '10px 0 4px' }}>산정 근거</h3>
         <div className="trace">{(p.schedule_trace || []).join('\n') || '-'}</div>
       </div>

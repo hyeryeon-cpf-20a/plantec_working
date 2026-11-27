@@ -5,6 +5,7 @@ import { useData, useRun, Modal, Badge } from '../../ui/core';
 import { DataTable } from '../../ui/table';
 import { Form } from '../../ui/form';
 import { ASSET_FIELDS } from '../../shared';
+import { ExtFields } from '../../ui/extFields';
 
 export default function AssetsPage({ module, kind }: { module: 'eng' | 'exe'; kind: 'EQUIPMENT' | 'LINE' }) {
   const { project, canEdit } = useProject();
@@ -57,6 +58,7 @@ export function AssetModal({ module, pid, value, fluids, onClose, onDone, canEdi
       footer={<>{v.id && canEdit && <button className="btn danger" onClick={async () => { if (confirm('삭제할까요? (이력은 보존)')) { const r = await run(() => api.del(`/projects/${pid}/${module}/assets/${v.id}`), '삭제됨'); if (r) onDone(); } }}>삭제</button>}<div style={{ flex: 1 }} /><button className="btn" onClick={onClose}>닫기</button>{canEdit && <button className="btn primary" onClick={save}>저장</button>}</>}>
       {v.sync_status === 'DESIGN_CHANGED' && <div className="banner warn">설계 데이터가 변경되었습니다. 실행 → 설계 데이터 불러오기 화면에서 변경 내용을 확인 후 반영하세요.</div>}
       <Form fields={fields} value={v} onChange={setV} kind={v.asset_kind} options={{ fluid_id: fluids.map((f: any) => ({ value: f.id, label: `${f.fluid_uid} ${f.fluid_code || ''} ${f.name || ''}` })) }} />
+      <ExtFields targets={['ASSET', v.asset_kind]} value={v.ext} onChange={(ext) => setV({ ...v, ext })} readonly={!canEdit} />
       {module === 'eng' && v.design_laws && <div className="banner info" style={{ marginTop: 10 }}><b>설계 단계 적용 법령:</b> {v.design_laws}</div>}
     </Modal>
   );

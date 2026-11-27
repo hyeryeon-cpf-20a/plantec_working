@@ -6,9 +6,9 @@
 //  - 실제 제출/승인/검사일은 자동 변경하지 않음
 import { MASTER_TABLES, MILESTONE_BY_KEY, MILESTONES, PERMIT_CATEGORIES, COVERAGE_DONE, EVAL_SCOPE_LABEL, PERMIT_SUBMITTED_STATUS, PERMIT_DONE_STATUS, DOC_SUBMITTED_STATUS } from '../shared/schema.js';
 import { test as testExpr, evaluate as evalExpr, UNKNOWN, variablesOf } from '../shared/expr.js';
-import { addDays, addCalendarDays, minDate, today, diffDays } from '../shared/dates.js';
+import { addDays, addCalendarDays, addBusinessDays, addPeriod, shiftOffHoliday, minDate, today, diffDays } from '../shared/dates.js';
 import { all, get, run, now, tx, nextCode } from './db.js';
-import { activeRows, lawRef } from './master.js';
+import { activeRows, lawRef, unverifiedCounts } from './master.js';
 import { logHistory } from './history.js';
 
 /* ------------------------------------------------------------------ */
@@ -48,8 +48,45 @@ function typedMaster(table, row) {
 /* ------------------------------------------------------------------ */
 /* 컨텍스트                                                              */
 /* ------------------------------------------------------------------ */
+/** 프로젝트 판정 옵션: 테스트 데이터·법령 기준일·검증 전 데이터 포함 여부 */
+export function projectOpts(project) {
+  return { useTest: !!project.use_test_data, basisDate: project.law_basis_date || null, allowUnverified: !!project.allow_unverified };
+}
+
+export function parseExt(s) {
+  if (!s) return {};
+  if (typeof s === 'object') return s;
+  try { return JSON.parse(s) || {}; } catch { return {}; }
+}
+
+/** Variable DB 값 → 판정 변수 형식 */
+function typedVar(def, v) {
+  if (v === undefined || v === null || v === '') return undefined;
+  switch (def.data_type) {
+    case 'num': case 'int': { const n = Number(v); return Number.isFinite(n) ? n : undefined; }
+    case 'bool': return v === true || v === 1 || v === '1' || v === 'Y' || v === 'true';
+    case 'multi': return Array.isArray(v) ? v : splitList(v);
+    default: return String(v);
+  }
+}
+function applyVars(target, ext, defs, targets) {
+  for (const d of defs) {
+    if (!targets.includes(d.target) || d.var_name in target) continue;
+    const v = typedVar(d, ext[d.var_name]);
+    if (v !== undefined) target[d.var_name] = v;
+  }
+}
+
+/** 유체 + 혼합 성분 */
+export function loadFluid(id) {
+  if (!id) return null;
+  const f = get('SELECT * FROM p_fluid WHERE id = ?', id);
+  if (f) f.components = all('SELECT * FROM p_fluid_component WHERE fluid_id = ? ORDER BY sort_order, id', id);
+  return f;
+}
+
 export function loadMasterCache(project) {
-  const opts = { useTest: !!project.use_test_data, basisDate: project.law_basis_date || null };
+  const opts = projectOpts(project);
   const byKey = (table) => Object.fromEntries(activeRows(table, opts).map((r) => [r[MASTER_TABLES[table].pk], r]));
   return {
     opts,
@@ -58,11 +95,12 @@ export function loadMasterCache(project) {
     pipes: byKey('PIPING_DB'),
     permits: byKey('PERMIT_MASTER'),
     authorities: byKey('PERMIT_AUTHORITY'),
+    vars: activeRows('VARIABLE_DEF', opts).sort((a, b) => (a.sort_order ?? 999) - (b.sort_order ?? 999)),
   };
 }
 
-export function projectCtx(project) {
-  return {
+export function projectCtx(project, cache) {
+  const p = {
     kind: project.project_kind || undefined,
     industrial_complex: project.industrial_complex == null ? undefined : !!project.industrial_complex,
     business_type: project.business_type || undefined,
@@ -70,9 +108,74 @@ export function projectCtx(project) {
     site_location: project.site_location || undefined,
     existing_permit_codes: splitList(project.existing_permit_codes),
   };
+  if (cache?.vars) applyVars(p, parseExt(project.ext), cache.vars, ['PROJECT']);
+  for (const k of Object.keys(p)) if (p[k] === undefined) delete p[k];
+  return p;
+}
+
+/* ---------- 혼합유체 성분량 (comp_kg / comp_pct / ratio_sum) ---------- */
+const BASES = ['storage', 'handling', 'manufacture', 'use'];
+const eqCode = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+
+/** 설비 1개에 들어 있는 성분 질량분율. { frac } 또는 { note } (불명) 또는 { frac: 0 } (해당 없음) */
+function componentFraction(m, code) {
+  const pf = m.pfluid;
+  if (!pf) return { note: `${m.asset.tag_no}: 유체 미지정` };
+  const comps = pf.components || [];
+  if (comps.length) {
+    const c = comps.find((x) => eqCode(x.component_code, code));
+    if (!c) return { frac: 0 };
+    if (c.wt_pct == null) return { note: `${m.asset.tag_no}: 성분 ${code} 질량농도(wt%) 미입력` };
+    return { frac: c.wt_pct / 100 };
+  }
+  if (!eqCode(pf.fluid_code, code)) return { frac: 0 };
+  if (pf.concentration != null) return { frac: pf.concentration / 100 };
+  if (pf.mixture === 0) return { frac: 1 };
+  return { note: `${m.asset.tag_no}: ${code} 농도 미입력 (순물질이면 '혼합물=아니오' 입력)` };
+}
+
+function componentKg(members, code, basis, note) {
+  const b = BASES.includes(basis) ? basis : 'storage';
+  let sum = 0;
+  for (const m of members) {
+    const fr = componentFraction(m, code);
+    if (fr.frac === 0) continue;
+    const qty = m.ctx.asset[`${b}_kg`];
+    if (qty == null) {
+      const unit = m.asset[`${b}_unit`];
+      if (m.asset[`${b}_qty`] != null) note(`${m.asset.tag_no}: ${b} 수량이 부피 단위(${unit}) — 질량 합산 불가`);
+      else if (m.asset.asset_kind === 'EQUIPMENT') note(`${m.asset.tag_no}: ${b} 수량 미입력`);
+      continue;
+    }
+    if (fr.note) { note(fr.note); continue; }
+    sum += qty * fr.frac;
+  }
+  return sum;
+}
+
+function ctxFunctions(members) {
+  return {
+    comp_kg: ([code, basis], note) => componentKg(members, code, basis, note),
+    comp_pct: ([code], note) => {
+      const fr = members.map((m) => componentFraction(m, code));
+      fr.filter((x) => x.note).forEach((x) => note(x.note));
+      const known = fr.filter((x) => x.frac != null).map((x) => x.frac * 100);
+      return known.length ? Math.max(...known) : UNKNOWN;
+    },
+    ratio_sum: ([basis, ...pairs], note) => {
+      let r = 0;
+      for (let i = 0; i + 1 < pairs.length; i += 2) {
+        const lim = Number(pairs[i + 1]);
+        if (!(lim > 0)) return UNKNOWN;
+        r += componentKg(members, pairs[i], basis, note) / lim;
+      }
+      return r;
+    },
+  };
 }
 
 export function assetCtx(asset, pfluid, cache, project) {
+  if (pfluid && !pfluid.components) pfluid = loadFluid(pfluid.id);
   const fm = pfluid?.fluid_code ? cache.fluids[pfluid.fluid_code] : undefined;
   const fluid = fm ? { ...typedMaster('FLUID_DB', fm), code: fm.fluid_code } : undefined;
   const pf = pfluid ? {
@@ -87,6 +190,11 @@ export function assetCtx(asset, pfluid, cache, project) {
     op_temp: pfluid.op_temp ?? undefined,
     design_temp: pfluid.design_temp ?? undefined,
   } : undefined;
+  if (pf) {
+    pf.components = (pfluid.components || []).map((c) => ({ code: c.component_code || undefined, name: c.component_name, wt_pct: c.wt_pct ?? undefined, vol_pct: c.vol_pct ?? undefined }));
+    if (cache.vars) applyVars(pf, parseExt(pfluid.ext), cache.vars, ['FLUID']);
+    for (const k of Object.keys(pf)) if (pf[k] === undefined) delete pf[k];
+  }
   const equip = asset.asset_kind === 'EQUIPMENT' && asset.type_code ? typedMaster('EQUIPMENT_DB', cache.equips[asset.type_code]) : undefined;
   const pipe = asset.asset_kind === 'LINE' && asset.type_code ? typedMaster('PIPING_DB', cache.pipes[asset.type_code]) : undefined;
   const a = {
@@ -122,6 +230,7 @@ export function assetCtx(asset, pfluid, cache, project) {
     change_type: asset.change_type || undefined,
     existing_permit_codes: splitList(asset.existing_permit_codes),
   };
+  if (cache.vars) applyVars(a, parseExt(asset.ext), cache.vars, ['ASSET', asset.asset_kind]);
   for (const k of Object.keys(a)) if (a[k] === undefined) delete a[k];
   const agg = {
     storage_kg: a.storage_kg, storage_m3: a.storage_m3, handling_kg: a.handling_kg,
@@ -129,23 +238,43 @@ export function assetCtx(asset, pfluid, cache, project) {
     roles: a.roles, fluid_codes: fluid ? [fluid.code] : undefined, kinds: [a.kind],
     max_concentration: pf?.concentration, min_concentration: pf?.concentration,
   };
+  for (const d of cache.vars || []) {
+    if (['num', 'int'].includes(d.data_type) && a[d.var_name] != null) {
+      agg[`max_${d.var_name}`] = a[d.var_name]; agg[`min_${d.var_name}`] = a[d.var_name]; agg[`sum_${d.var_name}`] = a[d.var_name];
+    }
+  }
   for (const k of Object.keys(agg)) if (agg[k] === undefined) delete agg[k];
-  return { fluid, pf, asset: a, agg, project: projectCtx(project) };
+  const ctx = { fluid, pf, asset: a, agg, project: projectCtx(project, cache) };
+  ctx.__fn = ctxFunctions([{ asset, pfluid, ctx }]);
+  return ctx;
 }
 
 const AGG_QTY = ['storage_kg', 'storage_m3', 'handling_kg', 'manufacture_kg', 'use_kg'];
 
 /** 그룹(공정/시설/WP/사업장) 합산 컨텍스트 */
-function groupCtx(members, project, fluidMaster) {
-  const agg = { count: members.length, _missing: {} };
+function groupCtx(members, project, fluidMaster, cache) {
+  const agg = { count: members.length, _missing: {}, _detail: {} };
   for (const q of AGG_QTY) {
-    let sum = 0; let any = false; let miss = 0;
+    let sum = 0; let any = false; let miss = 0; const why = [];
+    const base = q.replace(/_(kg|m3)$/, '');
     for (const m of members) {
       const v = m.ctx.asset[q];
-      if (v != null) { sum += v; any = true; } else if (m.asset.asset_kind === 'EQUIPMENT') miss++;
+      if (v != null) { sum += v; any = true; } else if (m.asset.asset_kind === 'EQUIPMENT') {
+        miss++;
+        const unit = m.asset[`${base}_unit`];
+        why.push(m.asset[`${base}_qty`] != null ? `${m.asset.tag_no}(단위 ${unit} — ${q.endsWith('_kg') ? '질량' : '부피'} 합산 불가)` : `${m.asset.tag_no}(미입력)`);
+      }
     }
     if (any) agg[q] = sum;
     agg._missing[q] = miss;
+    agg._detail[q] = why;
+  }
+  for (const d of cache?.vars || []) {
+    if (!['num', 'int'].includes(d.data_type) || !['ASSET', 'EQUIPMENT', 'LINE'].includes(d.target)) continue;
+    const vals = members.map((m) => m.ctx.asset[d.var_name]).filter((v) => v != null);
+    const relevant = members.filter((m) => d.target === 'ASSET' || d.target === m.asset.asset_kind);
+    if (vals.length) { agg[`max_${d.var_name}`] = Math.max(...vals); agg[`min_${d.var_name}`] = Math.min(...vals); agg[`sum_${d.var_name}`] = vals.reduce((x, y) => x + y, 0); }
+    for (const k of ['max_', 'min_', 'sum_']) agg._missing[`${k}${d.var_name}`] = relevant.length - vals.length;
   }
   const pressures = members.map((m) => m.ctx.asset.design_pressure).filter((v) => v != null);
   if (pressures.length) agg.max_design_pressure = Math.max(...pressures);
@@ -153,7 +282,8 @@ function groupCtx(members, project, fluidMaster) {
   agg.roles = [...new Set(members.flatMap((m) => m.ctx.asset.roles || []))];
   agg.fluid_codes = [...new Set(members.map((m) => m.ctx.fluid?.code).filter(Boolean))];
   agg.kinds = [...new Set(members.map((m) => m.asset.asset_kind))];
-  const ctx = { agg, project: projectCtx(project) };
+  const ctx = { agg, project: projectCtx(project, cache) };
+  ctx.__fn = ctxFunctions(members.map((m) => ({ asset: m.asset, pfluid: m.pfluid, ctx: m.ctx })));
   if (fluidMaster) ctx.fluid = fluidMaster;
   else if (agg.fluid_codes.length === 1 && members.every((m) => m.ctx.fluid)) ctx.fluid = members[0].ctx.fluid;
   const concs = members.map((m) => m.ctx.pf?.concentration).filter((v) => v != null);
@@ -167,11 +297,30 @@ function groupCtx(members, project, fluidMaster) {
 
 function loadExeData(projectId) {
   const project = get('SELECT * FROM projects WHERE id = ?', projectId);
-  const fluids = all('SELECT * FROM p_fluid WHERE project_id = ? AND module = ? AND deleted = 0', projectId, 'EXE');
+  const fluids = all('SELECT * FROM p_fluid WHERE project_id = ? AND module = ? AND deleted = 0', projectId, 'EXE').map((f) => loadFluid(f.id));
   const assets = all('SELECT * FROM p_asset WHERE project_id = ? AND module = ? AND deleted = 0', projectId, 'EXE');
   const wps = all('SELECT * FROM work_package WHERE project_id = ? AND deleted = 0', projectId);
   const wpAssets = all('SELECT wa.* FROM wp_asset wa JOIN work_package w ON w.id = wa.wp_id WHERE w.project_id = ? AND w.deleted = 0', projectId);
   return { project, fluids, assets, wps, wpAssets };
+}
+
+/** 판정 근거 데이터 구분: TEST 포함 → TEST/MIXED, 검증 전 REAL 포함 → UNVERIFIED */
+export function combineDataClass(list) {
+  const set = new Set(list.filter(Boolean));
+  if (set.has('TEST')) return set.size > 1 ? 'MIXED' : 'TEST';
+  if (set.has('UNVERIFIED')) return 'UNVERIFIED';
+  return 'REAL';
+}
+
+/** 미검증 데이터 경고 */
+export function verificationWarnings(opts) {
+  const counts = unverifiedCounts();
+  const n = Object.values(counts).reduce((a, b) => a + b, 0);
+  if (!n) return [];
+  const detail = Object.entries(counts).map(([t, c]) => `${t} ${c}건`).join(', ');
+  return opts.allowUnverified
+    ? [`⚠ 검증 전 데이터 포함 검토 판정입니다 — 미검증·검증 중 REAL 데이터 ${n}건(${detail})이 사용되었으며 해당 결과에 "미검증 포함"이 표시됩니다. 운영 판정에 사용하지 마십시오.`]
+    : [`검증 완료되지 않은 REAL 법령 데이터 ${n}건(${detail})은 판정에서 제외되었습니다. 해당 분야는 판정 결과가 누락될 수 있으니 검증 후 상태를 '검증 완료'로 변경하십시오.`];
 }
 
 /* ------------------------------------------------------------------ */
@@ -209,13 +358,14 @@ export function runDetermination(projectId, userName) {
     if (!wpOf.has(wa.asset_id)) wpOf.set(wa.asset_id, []);
     if (wpById.get(wa.wp_id)) wpOf.get(wa.asset_id).push(wpById.get(wa.wp_id));
   }
-  const members = assets.map((a) => ({ asset: a, ctx: assetCtx(a, fluidById.get(a.fluid_id), cache, project) }));
+  const members = assets.map((a) => ({ asset: a, pfluid: fluidById.get(a.fluid_id) || null, ctx: assetCtx(a, fluidById.get(a.fluid_id), cache, project) }));
   const rules = activeRows('PERMIT_APPLICABILITY', cache.opts);
   const exemptions = activeRows('PERMIT_EXEMPTION', cache.opts);
   const changeRules = activeRows('PERMIT_CHANGE_RULE', cache.opts);
   const deemedRules = activeRows('PERMIT_DEEMED_APPROVAL', cache.opts);
   const coverage = activeRows('LAW_COVERAGE', cache.opts);
   const warnings = [];
+  for (const w of verificationWarnings(cache.opts)) warnings.push(w);
 
   if (!assets.length) warnings.push('실행 모듈에 등록된 설비/배관이 없습니다. (설계 데이터 불러오기 또는 신규 등록)');
   for (const m of members) {
@@ -259,7 +409,7 @@ export function runDetermination(projectId, userName) {
       (missing || []).forEach((x) => c.missing.add(x));
       if (u.missing && status !== '적용 비대상') c.missing.add(u.missing);
       if (status !== '적용 비대상') u.members.forEach((m) => c.asset_ids.add(m.asset.id));
-      if (row?.data_class) c.data_class.add(row.data_class);
+      if (row?.data_class) c.data_class.add(row.data_class === 'REAL' && row.verification_status !== '검증 완료' ? 'UNVERIFIED' : row.data_class);
       if (traceItem) c.trace.push({ ...traceItem, members: u.members.map((m) => m.asset.tag_no) });
     }
   }
@@ -281,9 +431,9 @@ export function runDetermination(projectId, userName) {
       if (rule.aggregate_basis === 'SUM_BY_FLUID') {
         const byFluid = new Map();
         for (const m of ms) { const fc = m.ctx.fluid?.code || '(유체 미확인)'; if (!byFluid.has(fc)) byFluid.set(fc, []); byFluid.get(fc).push(m); }
-        for (const [fc, fms] of byFluid) out.push({ ctx: groupCtx(fms, project, fms[0].ctx.fluid), members: fms, label: `${label} / ${fc}` });
+        for (const [fc, fms] of byFluid) out.push({ ctx: groupCtx(fms, project, fms[0].ctx.fluid, cache), members: fms, label: `${label} / ${fc}` });
       } else {
-        out.push({ ctx: groupCtx(ms, project, null), members: ms, label });
+        out.push({ ctx: groupCtx(ms, project, null, cache), members: ms, label });
       }
     }
     return out;
@@ -296,8 +446,17 @@ export function runDetermination(projectId, userName) {
       // 합산값 기반 FALSE 인데 일부 설비 수량 미입력 → 추가 정보 필요
       if (result === 'FALSE' && c.ctx.agg?._missing) {
         const vars = variablesOf(rule.condition).filter((v) => v.startsWith('agg.'));
-        const incomplete = vars.filter((v) => c.ctx.agg._missing[v.slice(4)] > 0);
-        if (incomplete.length) { result = 'UNKNOWN'; missing = incomplete.map((v) => `${v} (일부 설비 수량 미입력)`); }
+        let incomplete = vars.filter((v) => c.ctx.agg._missing[v.slice(4)] > 0);
+        if (incomplete.length) {
+          // 불완전 합산값을 "모름"으로 두고 재평가 → 결과가 그 값에 좌우될 때만 추가 정보 필요
+          const agg2 = { ...c.ctx.agg };
+          for (const v of incomplete) delete agg2[v.slice(4)];
+          if (testExpr(rule.condition, { ...c.ctx, agg: agg2 }).result !== 'UNKNOWN') incomplete = [];
+        }
+        if (incomplete.length) {
+          result = 'UNKNOWN';
+          missing = incomplete.map((v) => { const d = c.ctx.agg._detail?.[v.slice(4)]; return `${v} 합산 불완전${d?.length ? `: ${d.join(', ')}` : ' (일부 설비 값 미입력)'}`; });
+        }
       }
       const trace = { kind: 'RULE', id: rule.rule_id, scope: EVAL_SCOPE_LABEL[rule.eval_scope] || rule.eval_scope, context: c.label, condition: rule.condition, result, missing, law: lawLabel(rule), data_class: rule.data_class };
       if (result === 'TRUE') {
@@ -329,7 +488,7 @@ export function runDetermination(projectId, userName) {
   }
 
   // 3) 의제처리
-  const pctx = { project: projectCtx(project) };
+  const pctx = { project: projectCtx(project, cache) };
   for (const d of deemedRules) {
     const hosts = [...cands.values()].filter((c) => c.permit_code === d.host_permit_code && c.status === '적용 대상');
     if (!hosts.length) continue;
@@ -337,6 +496,9 @@ export function runDetermination(projectId, userName) {
     if (cond.result === 'FALSE') continue;
     for (const c of cands.values()) {
       if (c.permit_code !== d.deemed_permit_code || !POSITIVE_STATUSES.includes(c.status)) continue;
+      // 상위 인허가가 같은 신청 단위 또는 같은 설비를 포함하는 경우에만 의제
+      const covered = hosts.some((h) => h.unit_key === c.unit_key || h.unit_key === 'SITE' || [...c.asset_ids].some((a) => h.asset_ids.has(a)));
+      if (!covered) continue;
       c.status = '의제처리 검토';
       c.deemed = { host_permit_code: d.host_permit_code, host_name: cache.permits[d.host_permit_code]?.permit_name, deemed_id: d.deemed_id, law: lawLabel(d), condition: d.condition, condition_result: cond.result, needs_consultation: !!d.needs_consultation, description: d.description };
       c.reasons.push(`의제처리 검토: ${cache.permits[d.host_permit_code]?.permit_name || d.host_permit_code} 에 의해 의제 가능 — ${d.description}`);
@@ -394,7 +556,7 @@ export function runDetermination(projectId, userName) {
            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       runId, projectId, c.permit_code, c.permit_name, c.category, c.unit_scope, c.unit_key, c.unit_label, c.status,
       JSON.stringify([...new Set(c.reasons)]), JSON.stringify([...c.missing]), JSON.stringify(assetIds), JSON.stringify(wpIds),
-      dc.length > 1 ? 'MIXED' : dc[0] || 'REAL', c.deemed ? JSON.stringify(c.deemed) : null, ex?.id ?? null, JSON.stringify(c.trace));
+      combineDataClass(dc), c.deemed ? JSON.stringify(c.deemed) : null, ex?.id ?? null, JSON.stringify(c.trace));
     }
     run('UPDATE determination_run SET summary = ? WHERE id = ?', JSON.stringify(summary), runId);
     logHistory({ projectId, entity: 'DETERMINATION', entityId: runId, action: 'RUN', note: JSON.stringify(summary), user: userName });
@@ -424,8 +586,8 @@ function permitBasisSnapshot(permitCode, cache) {
 /** 인허가에 연결된 설비 컨텍스트 목록 (서류/검사 조건 평가용) */
 function permitContexts(permitId, project, cache) {
   const assets = all('SELECT a.* FROM p_asset a JOIN permit_asset pa ON pa.asset_id = a.id WHERE pa.permit_id = ? AND a.deleted = 0', permitId);
-  const ctxs = assets.map((a) => assetCtx(a, a.fluid_id ? get('SELECT * FROM p_fluid WHERE id = ?', a.fluid_id) : null, cache, project));
-  return ctxs.length ? ctxs : [{ project: projectCtx(project) }];
+  const ctxs = assets.map((a) => assetCtx(a, loadFluid(a.fluid_id), cache, project));
+  return ctxs.length ? ctxs : [{ project: projectCtx(project, cache) }];
 }
 
 function anyTest(cond, ctxs) {
@@ -597,11 +759,21 @@ function permitWps(permitId) {
 }
 
 /** 기준일 해석 → { date, label, source, missing } */
+/** 같은 인허가 코드가 여러 건이면 이 인허가와 설비·WP를 공유하는 건을 우선 선택 */
+export function relatedPermits(p, code) {
+  const all_ = all('SELECT * FROM project_permit WHERE project_id = ? AND permit_code = ? AND archived = 0 ORDER BY id', p.project_id, code);
+  if (all_.length <= 1 || !p.id) return all_;
+  const shared = all_.filter((x) => get(`SELECT 1 FROM permit_asset a JOIN permit_asset b ON a.asset_id = b.asset_id WHERE a.permit_id = ? AND b.permit_id = ?`, x.id, p.id)
+    || get(`SELECT 1 FROM permit_wp a JOIN permit_wp b ON a.wp_id = b.wp_id WHERE a.permit_id = ? AND b.permit_id = ?`, x.id, p.id));
+  return shared.length ? shared : all_;
+}
+
 function resolveMilestone(key, permit, wps, priorPermitCode) {
   const m = MILESTONE_BY_KEY[key];
   if (!m) return { missing: `알 수 없는 기준일 ${key}` };
   if (key === 'PRIOR_APPROVAL') {
-    const pp = get('SELECT * FROM project_permit WHERE project_id = ? AND permit_code = ? AND archived = 0 ORDER BY id LIMIT 1', permit.project_id, priorPermitCode);
+    const cands = relatedPermits(permit, priorPermitCode);
+    const pp = cands.sort((a, b) => String(b.actual_approval || b.approval_target || '').localeCompare(String(a.actual_approval || a.approval_target || '')))[0];
     if (!pp) return { missing: `선행 인허가(${priorPermitCode}) 미등록` };
     const d = pp.actual_approval || pp.approval_target;
     if (!d) return { missing: `선행 인허가 ${pp.permit_uid} 승인일 미산정` };
@@ -616,16 +788,108 @@ function resolveMilestone(key, permit, wps, priorPermitCode) {
   const dates = wps.map((w) => ({ d: w[m.wpField], w })).filter((x) => x.d);
   if (!dates.length) return { missing: `${m.label} 미입력 (${wps.map((w) => w.wp_code).join(', ')})` };
   dates.sort((a, b) => a.d.localeCompare(b.d));
-  return { date: dates[0].d, label: `${m.label}(${dates[0].w.wp_code})` };
+  return { date: dates[0].d, label: `${m.label}(${dates[0].w.wp_code})`, wp: dates[0].w, key };
 }
 
-const SCHEDULE_FIELDS = ['milestone_date', 'legal_deadline', 'approval_required_date', 'legal_processing_days', 'internal_target_submit', 'approval_target', 'internal_target_approval', 'prep_start', 'review_start', 'schedule_status'];
+const PERIOD_LABEL = { MONTH: '개월', YEAR: '년' };
+export function periodLabel(n, unit = 'DAY', dayType = 'CALENDAR') {
+  if (unit && unit !== 'DAY') return `${n}${PERIOD_LABEL[unit] || unit}`;
+  return `${n}${dayType === 'BUSINESS' ? '영업일' : '일'}`;
+}
+
+/**
+ * 기한 행 1개의 기한일 계산
+ * - 기간 단위 DAY/MONTH/YEAR, 달력일/영업일
+ * - boundary BEFORE_EVENT: "착공 전"처럼 기준 행위 개시 전 완료 → 산정일 전일(영업일이면 직전 영업일)까지
+ * - end_on_holiday: 기한일이 휴일이면 다음/직전 영업일로
+ */
+export function deadlineDate(d, base, H) {
+  const unit = d.offset_unit || 'DAY';
+  const sign = d.direction === 'AFTER' ? 1 : -1;
+  let date = addPeriod(base, sign * Number(d.offset_days || 0), unit, d.day_type, H);
+  const notes = [];
+  if ((d.boundary || 'BY_DATE') === 'BEFORE_EVENT' && d.direction !== 'AFTER') {
+    date = unit === 'DAY' && d.day_type === 'BUSINESS' ? addBusinessDays(date, -1, H) : addCalendarDays(date, -1);
+    notes.push('기준 행위 개시 전 완료 → 전일');
+  }
+  const shifted = shiftOffHoliday(date, d.end_on_holiday, H);
+  if (shifted !== date) { notes.push(d.end_on_holiday === 'NEXT_BUSINESS' ? '휴일 → 다음 영업일' : '휴일 → 직전 영업일'); date = shifted; }
+  return { date, notes };
+}
+
+/** 기한일 → 그 기한을 만족시키는 기준 공정일 (역산) */
+function requiredMilestone(d, needDate, H) {
+  let base = needDate;
+  if ((d.boundary || 'BY_DATE') === 'BEFORE_EVENT' && d.direction !== 'AFTER') base = (d.offset_unit || 'DAY') === 'DAY' && d.day_type === 'BUSINESS' ? addBusinessDays(base, 1, H) : addCalendarDays(base, 1);
+  return addPeriod(base, Number(d.offset_days || 0), d.offset_unit || 'DAY', d.day_type, H);
+}
+
+/** 선행 인허가(법적 필수) 승인 이후에만 제출 가능 → 가장 이른 제출 가능일 */
+function earliestSubmitDate(p, project) {
+  let e = today();
+  let predDate = null;
+  const why = [];
+  const seqs = activeRows('PERMIT_SEQUENCE', projectOpts(project)).filter((s) => s.relation === 'LEGAL' && s.pred_type === 'PERMIT' && s.succ_type === 'PERMIT' && s.succ_code === p.permit_code);
+  for (const s of seqs) {
+    for (const pred of relatedPermits(p, s.pred_code)) {
+    const d = pred.actual_approval || pred.approval_target;
+    if (!d) continue;
+    const after = addCalendarDays(d, Number(s.lag_days || 0) + ((s.boundary || 'BEFORE_EVENT') === 'BEFORE_EVENT' ? 1 : 0));
+    if (!predDate || after > predDate) predDate = after;
+    if (after > e) { e = after; why.push(`선행 ${pred.permit_uid} 승인 ${d}`); }
+    }
+  }
+  return { date: e, why, predDate };
+}
+
+/** 법정기한 준수 가능 여부와 재조정안 */
+function feasibility({ p, project, rowsUsed, submitDeadline, approveRequired, pr, procAdd, suppl, H, approvalTarget }) {
+  const out = { status: null, proposals: [], lines: [] };
+  const approved = !!p.actual_approval || PERMIT_DONE_STATUS.includes(p.status);
+  if (approved || !rowsUsed.length) return out;
+  const submitted = !!p.actual_submit;
+  const es = submitted ? { date: p.actual_submit, why: ['실제 제출일'] } : earliestSubmitDate(p, project);
+  const earliestApproval = pr ? addCalendarDays(procAdd(es.date), suppl) : null;
+  const fails = [];
+  for (const r of rowsUsed) {
+    if (r.d.requirement_kind === 'SUBMIT' && !submitted && es.date > r.date) fails.push({ r, need: es.date, what: `가장 이른 제출 가능일 ${es.date}${es.why.length ? `(${es.why.join(', ')})` : '(오늘)'} > 법정 제출기한 ${r.date}` });
+    if (r.d.requirement_kind === 'APPROVE' && earliestApproval) {
+      const appr = submitted && approvalTarget ? approvalTarget : earliestApproval;
+      if (appr > r.date) fails.push({ r, need: appr, what: `가장 이른 승인 가능일 ${appr} (제출 ${es.date} + 처리기간 + 보완 ${suppl}일) > 승인 필요일 ${r.date}` });
+    }
+  }
+  if (!fails.length) {
+    if (!submitted && p.internal_target_submit && p.internal_target_submit < today()) {
+      out.status = '내부 일정 재조정 필요';
+      out.proposals.push({ type: 'INTERNAL', reason: `내부 목표 제출일 ${p.internal_target_submit} 경과 — 법정 한계일 이전 즉시 제출 필요`, proposed: today() });
+    }
+    return out;
+  }
+  for (const f of fails) {
+    const key = f.r.ms.key || f.r.d.milestone;
+    const m = MILESTONE_BY_KEY[key];
+    const proposed = requiredMilestone(f.r.d, f.need, H);
+    if (m?.wpField && f.r.ms.wp) {
+      const status = key === 'START' ? '착공일 조정 필요' : `공정일 조정 필요(${m.label})`;
+      if (!out.status || key === 'START') out.status = status;
+      out.proposals.push({ type: 'MILESTONE', wp_id: f.r.ms.wp.id, wp_code: f.r.ms.wp.wp_code, field: m.wpField, field_label: m.label, current: f.r.ms.date, proposed, reason: `[${f.r.d.deadline_id}] ${f.what} → ${m.label}을(를) ${proposed} 이후로 조정해야 법정기한 준수 가능` });
+    } else {
+      out.status = out.status || '선행 절차 조정 필요';
+      out.proposals.push({ type: 'PRIOR', reason: `[${f.r.d.deadline_id}] ${f.what} → 선행 절차 일정 단축 또는 관할기관 협의 필요` });
+    }
+    out.lines.push(`⛔ 법정기한 준수 불가: ${f.what}`);
+  }
+  out.lines.push(...out.proposals.filter((x) => x.type === 'MILESTONE').map((x) => `↻ 재조정안: ${x.wp_code} ${x.field_label} ${x.current} → ${x.proposed} 이후`));
+  return out;
+}
+
+const SCHEDULE_FIELDS = ['milestone_date', 'legal_deadline', 'approval_required_date', 'legal_processing_days', 'internal_target_submit', 'approval_target', 'internal_target_approval', 'prep_start', 'review_start', 'schedule_status', 'adjust_status'];
 
 export function recalcPermit(permitId, userName, cause = '재산정') {
   const p = get('SELECT * FROM project_permit WHERE id = ?', permitId);
   if (!p) return null;
   const project = get('SELECT * FROM projects WHERE id = ?', p.project_id);
-  const opts = { useTest: !!project.use_test_data, basisDate: project.law_basis_date || null };
+  const opts = projectOpts(project);
   const wps = permitWps(permitId);
   const H = holidays(!!project.use_test_data);
   const trace = [];
@@ -633,41 +897,61 @@ export function recalcPermit(permitId, userName, cause = '재산정') {
   if (['적용 비대상', '적용 제외', '면제'].includes(p.applicability)) {
     const cleared = Object.fromEntries(SCHEDULE_FIELDS.map((f) => [f, null]));
     cleared.schedule_status = '해당 없음';
+    cleared.adjust_proposal = null;
     run(`UPDATE project_permit SET ${Object.keys(cleared).map((k) => `${k} = ?`).join(', ')}, schedule_trace = ?, updated_at = ? WHERE id = ?`,
       ...Object.values(cleared), JSON.stringify([`판정 상태 '${p.applicability}' — 일정 산정 대상 아님`]), now(), p.id);
     return { changed: [], next: cleared };
   }
   const deadlines = p.permit_code ? activeRows('PERMIT_DEADLINE', opts).filter((d) => d.permit_code === p.permit_code) : [];
   const proc = p.permit_code ? activeRows('PERMIT_PROCESSING_TIME', opts).filter((d) => d.permit_code === p.permit_code) : [];
+  let ctxs = null;
+  const condOf = (cond) => {
+    if (!cond) return { result: 'TRUE', missing: [] };
+    if (!ctxs) ctxs = permitContexts(p.id, project, loadMasterCache(project));
+    return anyTest(cond, ctxs);
+  };
 
   let submitDeadline = null; let approveRequired = null; let governing = null;
+  const rowsUsed = [];
   if (!deadlines.length) issues.push('법정 제출기한 DB(PERMIT_DEADLINE) 없음');
   for (const d of deadlines) {
+    const cond = condOf(d.condition);
+    if (cond.result === 'FALSE') { trace.push(`－ [${d.deadline_id}] 적용조건 불충족 (${d.condition}) — 미적용`); continue; }
+    if (cond.result === 'UNKNOWN') { issues.push(`기한 [${d.deadline_id}] 적용조건 확인 필요: ${cond.missing.join(', ')}`); trace.push(`? [${d.deadline_id}] 적용조건 판정 불가 (${d.condition}) — 산정 보류`); continue; }
     const ms = resolveMilestone(d.milestone, p, wps, d.prior_permit_code);
     if (ms.missing) { issues.push(`기준일 산정 불가: ${ms.missing}`); trace.push(`✕ [${d.deadline_id}] ${MILESTONE_BY_KEY[d.milestone]?.label} 기준 — ${ms.missing}`); continue; }
-    const offset = (d.direction === 'AFTER' ? 1 : -1) * Number(d.offset_days || 0);
-    const date = addDays(ms.date, offset, d.day_type, H);
-    const hw = d.day_type === 'BUSINESS' ? holidayWarning(date, H) : null;
-    trace.push(`✓ [${d.deadline_id}] ${ms.label} ${ms.date} ${d.direction === 'AFTER' ? '+' : '−'} ${d.offset_days}${d.day_type === 'BUSINESS' ? '영업일' : '일'} = ${date} (${d.requirement_kind === 'APPROVE' ? '승인 완료 필요' : '제출 필요'}) ${lawLabel(d) ? `[${lawLabel(d)}]` : ''}${hw ? ` ⚠ ${hw}` : ''}`);
-    if (d.requirement_kind === 'APPROVE') { if (!approveRequired || date < approveRequired) { approveRequired = date; governing = governing || ms; } }
-    else if (!submitDeadline || date < submitDeadline) { submitDeadline = date; governing = ms; }
+    const r = deadlineDate(d, ms.date, H);
+    const hw = d.day_type === 'BUSINESS' && (d.offset_unit || 'DAY') === 'DAY' ? holidayWarning(r.date, H) : null;
+    trace.push(`✓ [${d.deadline_id}] ${ms.label} ${ms.date} ${d.direction === 'AFTER' ? '+' : '−'} ${periodLabel(d.offset_days, d.offset_unit, d.day_type)}${r.notes.length ? ` (${r.notes.join(', ')})` : ''} = ${r.date} (${d.requirement_kind === 'APPROVE' ? '승인 완료 필요' : '제출 필요'})${d.condition ? ` · 조건 ${d.condition}` : ''} ${lawLabel(d) ? `[${lawLabel(d)}]` : ''}${hw ? ` ⚠ ${hw}` : ''}`);
+    rowsUsed.push({ d, ms, date: r.date });
+    if (d.requirement_kind === 'APPROVE') { if (!approveRequired || r.date < approveRequired) { approveRequired = r.date; governing = governing || ms; } }
+    else if (!submitDeadline || r.date < submitDeadline) { submitDeadline = r.date; governing = ms; }
   }
 
-  let procDays = null; let procType = null;
-  if (proc.length) {
-    const pr = proc.sort((a, b) => b.processing_days - a.processing_days)[0];
-    procDays = pr.processing_days; procType = pr.day_type;
-    trace.push(`법정 처리기간: ${procDays}${procType === 'BUSINESS' ? '영업일' : '일'} ${lawLabel(pr) ? `[${lawLabel(pr)}]` : ''} (제출기한과 별개)`);
-  } else if (p.permit_code) {
-    issues.push('법정 처리기간 DB 없음');
+  // 처리기간: 조건 충족 행 중 가장 긴 기간
+  let pr = null;
+  const procCands = [];
+  for (const x of proc) {
+    const cond = condOf(x.condition);
+    if (cond.result === 'FALSE') { trace.push(`－ 처리기간 [${x.proc_id}] 적용조건 불충족 — 미적용`); continue; }
+    if (cond.result === 'UNKNOWN') { issues.push(`처리기간 [${x.proc_id}] 적용조건 확인 필요: ${cond.missing.join(', ')}`); continue; }
+    procCands.push(x);
   }
+  const ref = today();
+  if (procCands.length) pr = procCands.sort((a, b) => addPeriod(ref, b.processing_days, b.processing_unit || 'DAY', b.day_type, H).localeCompare(addPeriod(ref, a.processing_days, a.processing_unit || 'DAY', a.day_type, H)))[0];
+  const procDays = pr ? pr.processing_days : null;
+  const procType = pr ? ((pr.processing_unit || 'DAY') === 'DAY' ? pr.day_type : pr.processing_unit) : null;
+  const procAdd = (date, sign = 1) => addPeriod(date, sign * pr.processing_days, pr.processing_unit || 'DAY', pr.day_type, H);
+  if (pr) trace.push(`법정 처리기간: ${periodLabel(pr.processing_days, pr.processing_unit, pr.day_type)}${pr.condition ? ` (조건 ${pr.condition})` : ''} ${lawLabel(pr) ? `[${lawLabel(pr)}]` : ''} (제출기한과 별개)`);
+  else if (p.permit_code && !proc.length) issues.push('법정 처리기간 DB 없음');
+  else if (p.permit_code) issues.push('적용 가능한 법정 처리기간 없음 (조건 확인 필요)');
   const suppl = p.supplement_days ?? project.supplement_days ?? 0;
 
   let latestForApproval = null;
   if (approveRequired) {
-    if (procDays != null) {
-      latestForApproval = addCalendarDays(addDays(approveRequired, -procDays, procType, H), -suppl);
-      trace.push(`승인 필요일 ${approveRequired} − 처리기간 ${procDays}${procType === 'BUSINESS' ? '영업일' : '일'} − 예상 보완 ${suppl}일(내부) = 최종 제출 가능일 ${latestForApproval}`);
+    if (pr) {
+      latestForApproval = addCalendarDays(procAdd(approveRequired, -1), -suppl);
+      trace.push(`승인 필요일 ${approveRequired} − 처리기간 ${periodLabel(pr.processing_days, pr.processing_unit, pr.day_type)} − 예상 보완 ${suppl}일(내부) = 최종 제출 가능일 ${latestForApproval}`);
     } else {
       issues.push('승인 필요일은 산정되었으나 처리기간이 없어 최종 제출 가능일 산정 불가');
     }
@@ -680,14 +964,24 @@ export function recalcPermit(permitId, userName, cause = '재산정') {
   } else if (legalLimit) {
     internalSubmit = addCalendarDays(legalLimit, -(project.internal_buffer_days || 0));
     trace.push(`내부 목표 제출일 = ${legalLimit} − 내부 여유 ${project.internal_buffer_days}일(회사 기준) = ${internalSubmit}`);
+    // 법적 선행 인허가 승인 전에는 제출할 수 없으므로 선행 승인 이후로 자동 배치
+    const pred = p.actual_submit ? null : earliestSubmitDate(p, project).predDate;
+    if (pred && internalSubmit < pred) {
+      internalSubmit = pred;
+      trace.push(`↻ 내부 목표 제출일을 법적 선행 인허가 승인 이후(${pred})로 조정${pred > legalLimit ? ' — 법정 한계일 초과, 재조정안 확인' : ''}`);
+    }
   }
   const reviewStart = internalSubmit ? addCalendarDays(internalSubmit, -(project.internal_review_days || 0)) : null;
   const prepStart = reviewStart ? addCalendarDays(reviewStart, -(project.doc_prep_days || 0)) : null;
   const submitBase = p.actual_submit || internalSubmit;
   const impact = get('SELECT COALESCE(SUM(impact_days), 0) n FROM permit_supplement WHERE permit_id = ? AND deleted = 0', p.id).n;
-  const approvalTarget = submitBase && procDays != null ? addCalendarDays(addDays(submitBase, procDays, procType, H), suppl + impact) : null;
+  const approvalTarget = submitBase && pr ? addCalendarDays(procAdd(submitBase), suppl + impact) : null;
   if (approvalTarget) trace.push(`승인 예상일 = ${p.actual_submit ? '실제 제출일' : '내부 목표 제출일'} ${submitBase} + 처리기간 + 예상 보완 ${suppl}일${impact ? ` + 보완요청 영향 ${impact}일` : ''} = ${approvalTarget}`);
   const internalApproval = approveRequired ? addCalendarDays(approveRequired, -(project.internal_buffer_days || 0)) : approvalTarget;
+
+  // 법정기한 준수 가능성 → 일정 재조정안
+  const feas = feasibility({ p, project, rowsUsed, submitDeadline, approveRequired, pr, procAdd, suppl, H, approvalTarget });
+  if (feas.lines.length) trace.push(...feas.lines);
 
   let scheduleStatus = 'OK';
   if (!legalLimit && !approveRequired) scheduleStatus = '산정 불가';
@@ -702,6 +996,7 @@ export function recalcPermit(permitId, userName, cause = '재산정') {
     internal_target_submit: internalSubmit, approval_target: approvalTarget, internal_target_approval: internalApproval,
     prep_start: prepStart, review_start: reviewStart,
     schedule_status: scheduleStatus, schedule_trace: JSON.stringify(trace),
+    adjust_status: feas.status, adjust_proposal: feas.proposals.length ? JSON.stringify(feas.proposals) : null,
   };
   const changed = SCHEDULE_FIELDS.filter((f) => String(p[f] ?? '') !== String(next[f] ?? ''));
   let needsReview = p.needs_review; let reviewReason = p.review_reason;
@@ -726,7 +1021,7 @@ export function recalcInspection(inspId, userName, cause, wpsIn) {
   const i = get('SELECT * FROM project_inspection WHERE id = ?', inspId);
   if (!i) return;
   const wps = wpsIn || (i.permit_id ? permitWps(i.permit_id) : []);
-  const opts = (() => { const pr = get('SELECT * FROM projects WHERE id = ?', i.project_id); return { useTest: !!pr.use_test_data, basisDate: pr.law_basis_date }; })();
+  const opts = projectOpts(get('SELECT * FROM projects WHERE id = ?', i.project_id));
   const master = i.insp_code ? activeRows('PERMIT_INSPECTION', opts).find((x) => x.insp_code === i.insp_code) : null;
   const H = holidays(opts.useTest);
   const trace = [];
@@ -806,7 +1101,7 @@ export function deadlineFlag(p, project) {
 /** 선후행 관계 분석 + 착공 제한/Hold Point */
 export function analyzeConstraints(projectId) {
   const project = get('SELECT * FROM projects WHERE id = ?', projectId);
-  const opts = { useTest: !!project.use_test_data, basisDate: project.law_basis_date };
+  const opts = projectOpts(project);
   const seqs = activeRows('PERMIT_SEQUENCE', opts);
   const permits = all('SELECT * FROM project_permit WHERE project_id = ? AND archived = 0', projectId);
   const insps = all('SELECT * FROM project_inspection WHERE project_id = ? AND deleted = 0', projectId);
@@ -815,14 +1110,16 @@ export function analyzeConstraints(projectId) {
   const permitDone = (p) => !!p.actual_approval || PERMIT_DONE_STATUS.includes(p.status);
   const inspDone = (i) => i.status === '완료' || !!i.completed_date;
 
+  const suppl = project.supplement_days || 0;
   for (const s of seqs) {
     const law = lawRef(s.law_id, s.article);
+    s.__suppl = suppl;
     const preds = s.pred_type === 'PERMIT' ? permits.filter((p) => p.permit_code === s.pred_code).map((p) => ({ label: `${p.permit_uid} ${p.name}`, date: p.actual_approval || p.approval_target, done: permitDone(p), wps: wpsOfPermit(p.id), permit: p }))
       : s.pred_type === 'INSPECTION' ? insps.filter((i) => i.insp_code === s.pred_code).map((i) => ({ label: `${i.insp_uid} ${i.name}`, date: i.completed_date || i.actual_date || i.planned_date, done: inspDone(i), wps: i.permit_id ? wpsOfPermit(i.permit_id) : [] }))
         : null;
     const succsFor = (wps) => {
-      if (s.succ_type === 'PERMIT') return permits.filter((p) => p.permit_code === s.succ_code).map((p) => ({ label: `${p.permit_uid} ${p.name}`, date: p.actual_submit || p.internal_target_submit }));
-      if (s.succ_type === 'INSPECTION') return insps.filter((i) => i.insp_code === s.succ_code).map((i) => ({ label: `${i.insp_uid} ${i.name}`, date: i.actual_date || i.planned_date }));
+      if (s.succ_type === 'PERMIT') return permits.filter((p) => p.permit_code === s.succ_code).map((p) => ({ label: `${p.permit_uid} ${p.name}`, date: p.actual_submit || p.internal_target_submit, permit: p }));
+      if (s.succ_type === 'INSPECTION') return insps.filter((i) => i.insp_code === s.succ_code).map((i) => ({ label: `${i.insp_uid} ${i.name}`, date: i.actual_date || i.planned_date, inspection: i }));
       const m = MILESTONE_BY_KEY[s.succ_code];
       if (!m?.wpField) return [];
       return wps.map((w) => ({ label: `${w.wp_code} ${m.label}`, date: w[m.wpField], milestone: s.succ_code, wp: w }));
@@ -839,7 +1136,11 @@ export function analyzeConstraints(projectId) {
       continue;
     }
     for (const pr of preds || []) {
-      for (const sc of succsFor(pr.wps)) out.push(evaluatePair(s, law, pr, sc));
+      for (const sc of succsFor(pr.wps)) {
+        // 같은 코드 인허가가 여러 건이면 설비·WP를 공유하는 건끼리만 비교
+        if (pr.permit && sc.permit && !relatedPermits(sc.permit, s.pred_code).some((x) => x.id === pr.permit.id)) continue;
+        out.push(evaluatePair(s, law, pr, sc));
+      }
     }
   }
 
@@ -848,7 +1149,8 @@ export function analyzeConstraints(projectId) {
     if (p.deadline_kind === 'APPROVE' && !permitDone(p) && !['적용 비대상', '적용 제외', '면제'].includes(p.applicability)) {
       out.push({ type: 'RESTRICTION', relation: 'LEGAL', status: p.approval_target && p.approval_required_date && p.approval_target > p.approval_required_date ? 'CONFLICT' : 'OPEN',
         pred: `${p.permit_uid} ${p.name}`, pred_date: p.approval_target, succ: p.milestone_label || '기준 공정', succ_date: p.approval_required_date,
-        desc: `${p.milestone_label || '기준 공정'} 전 승인 완료 필요`, law: p.law_ref, permit_id: p.id });
+        desc: `${p.milestone_label || '기준 공정'} 전 승인 완료 필요`, law: p.law_ref, permit_id: p.id,
+        adjust: p.adjust_status || null, proposals: p.adjust_proposal ? JSON.parse(p.adjust_proposal) : [] });
     }
   }
   // Hold Point
@@ -861,31 +1163,119 @@ export function analyzeConstraints(projectId) {
   return out;
 }
 
+/** 저장된 처리기간(일·영업일·개월·년)을 빼기 */
+function minusProcessing(date, permit, H) {
+  if (permit.legal_processing_days == null) return null;
+  const t = permit.processing_day_type;
+  if (t === 'MONTH' || t === 'YEAR') return addPeriod(date, -permit.legal_processing_days, t);
+  return addDays(date, -permit.legal_processing_days, t, H);
+}
+
 function evaluatePair(s, law, pr, sc) {
-  let status = 'OK'; let delay = null;
+  let status = 'OK'; let delay = null; let need = null;
+  const strict = (s.boundary || 'BEFORE_EVENT') === 'BEFORE_EVENT';
   if (!pr.date || !sc.date) status = 'UNKNOWN';
   else {
-    const need = addCalendarDays(pr.date, Number(s.lag_days || 0));
+    need = addCalendarDays(pr.date, Number(s.lag_days || 0) + (strict ? 1 : 0)); // 후행이 가능한 가장 이른 날
     if (need > sc.date) { status = 'CONFLICT'; delay = diffDays(need, sc.date); }
   }
   if (status === 'OK' && !pr.done && sc.date && sc.date <= today()) status = 'CONFLICT';
+
+  // 일정 재조정안
+  const proposals = [];
+  let adjust = null;
+  if (status === 'CONFLICT' && need) {
+    if (sc.wp && sc.milestone) {
+      const m = MILESTONE_BY_KEY[sc.milestone];
+      proposals.push({ type: 'MILESTONE', wp_id: sc.wp.id, wp_code: sc.wp.wp_code, field: m.wpField, field_label: m.label, current: sc.date, proposed: need, reason: `후행 ${sc.label}을(를) ${need} 이후로 조정 (선행 ${pr.label} ${pr.date}${s.lag_days ? ` + ${s.lag_days}일` : ''}${strict ? ', 선행 완료 다음 날부터' : ''})` });
+    }
+    if (sc.permit) {
+      const lim = minDate(sc.permit.legal_deadline, null);
+      proposals.push({ type: 'SUCC_PERMIT', permit_id: sc.permit.id, proposed: need, reason: `후행 ${sc.label} 제출을 ${need} 이후로 조정${lim && need > lim ? ` — 법정 제출기한 ${lim} 초과 → 기준 공정(착공일 등) 조정 필요` : ''}` });
+      if (lim && need > lim) adjust = sc.permit.milestone_label?.startsWith('착공') ? '착공일 조정 필요' : '공정일 조정 필요';
+    }
+    if (pr.permit && !pr.done && !pr.permit.actual_submit && sc.date) {
+      const mustApproveBy = addCalendarDays(sc.date, -(Number(s.lag_days || 0) + (strict ? 1 : 0)));
+      const latestSubmit = minusProcessing(addCalendarDays(mustApproveBy, -(s.__suppl || 0)), pr.permit, holidays());
+      if (latestSubmit && latestSubmit >= today()) proposals.push({ type: 'ACCELERATE', permit_id: pr.permit.id, proposed: latestSubmit, reason: `또는 선행 ${pr.label}을(를) ${latestSubmit}까지 제출하면 ${mustApproveBy}까지 승인 가능 (처리기간·예상 보완 기준)` });
+      else {
+        proposals.push({ type: 'INFEASIBLE', reason: `선행 ${pr.label}의 처리기간상 ${mustApproveBy}까지 승인 불가 — 후행 일정 조정 필요` });
+        if (sc.milestone === 'START') adjust = '착공일 조정 필요';
+        else if (sc.milestone) adjust = `공정일 조정 필요(${MILESTONE_BY_KEY[sc.milestone]?.label})`;
+      }
+    }
+    if (!adjust && sc.milestone === 'START' && s.relation === 'LEGAL') adjust = '착공일 조정 필요';
+  }
   return {
-    type: 'SEQUENCE', seq_id: s.seq_id, relation: s.relation, status, delay_days: delay,
+    type: 'SEQUENCE', seq_id: s.seq_id, relation: s.relation, status, delay_days: delay, boundary: s.boundary || 'BEFORE_EVENT',
     pred: pr.label, pred_date: pr.date, pred_done: pr.done, succ: sc.label, succ_date: sc.date,
     desc: s.relation_desc, law, restriction: s.relation === 'LEGAL' && sc.milestone === 'START' && !pr.done, permit_id: pr.permit?.id,
+    proposals, adjust,
   };
 }
 
 /* ------------------------------------------------------------------ */
 /* 설계 요구조건 도출 (Engineering)                                      */
 /* ------------------------------------------------------------------ */
+/**
+ * 설계 요구조건 1건 평가
+ * 순서: 적용조건 → 예외조건 → 전문 검토(EXPERT / expert_condition) → 완화조건 → 기준값 → 계획값 적합성
+ * 반환 null = 비적용 (조건 거짓)
+ */
+export function evaluateDesignReq(r, ctx) {
+  const t = testExpr(r.condition, ctx);
+  if (t.result === 'FALSE') return null;
+  const detail = { base_facility: r.base_facility, target_facility: r.target_facility, measure_from: r.measure_from, measure_to: r.measure_to, measure_method: r.measure_method, notes: [] };
+  let missing = [...t.missing];
+  const out = (result, value = null, compliance = null, actual = null) => ({ result, value, missing: [...new Set(missing)], compliance, actual, detail });
+  if (t.result === 'UNKNOWN') return out('추가 정보 필요');
+  if (r.exception_condition) {
+    const x = testExpr(r.exception_condition, ctx);
+    if (x.result === 'TRUE') { detail.exception = true; detail.notes.push(`예외조건 충족: ${r.exception_text || r.exception_condition}`); return out('적용 제외'); }
+    if (x.result === 'UNKNOWN') detail.notes.push(`예외조건 확인 필요 (${x.missing.join(', ')}) — 예외 미적용 상태로 산정`);
+  }
+  if (r.value_type === 'EXPERT') { detail.notes.push('전문 계산 필요 항목 — 기준값을 출력하지 않음'); return out('전문 검토 필요'); }
+  if (r.expert_condition) {
+    const x = testExpr(r.expert_condition, ctx);
+    if (x.result === 'TRUE') { detail.notes.push(`전문 검토 조건 충족 (${r.expert_condition}) — 기준값을 출력하지 않음`); return out('전문 검토 필요'); }
+    if (x.result === 'UNKNOWN') { missing.push(...x.missing); detail.notes.push('전문 검토 여부 판단 정보 부족 — 기준값을 출력하지 않음'); return out('추가 정보 필요'); }
+  }
+  let valueExpr = r.value_expr; let value = r.value;
+  if (r.relaxation_condition) {
+    const x = testExpr(r.relaxation_condition, ctx);
+    if (x.result === 'TRUE') {
+      detail.relaxed = true;
+      detail.notes.push(`완화조건 충족: ${r.relaxation_text || r.relaxation_condition}`);
+      valueExpr = r.relaxation_value_expr || null; value = r.relaxation_value ?? null;
+      if (!valueExpr && value == null) { valueExpr = r.value_expr; value = r.value; detail.notes.push('완화 기준값 미등록 — 기본 기준값 표시'); }
+    } else if (x.result === 'UNKNOWN') detail.notes.push(`완화조건 확인 필요 (${x.missing.join(', ')}) — 기본 기준값 적용`);
+  }
+  if (valueExpr) {
+    const ev = evalExpr(valueExpr, ctx);
+    if (ev.incomplete?.length) { missing.push(...ev.incomplete); detail.notes.push('계산에 사용한 합산값이 불완전'); return out('추가 정보 필요'); }
+    if (ev.value === UNKNOWN) { missing.push(...ev.missing); return out('추가 정보 필요'); }
+    value = Number(ev.value);
+  }
+  let compliance = null; let actual = null;
+  if (r.actual_var && value != null && ['MIN', 'MAX', 'EQ'].includes(r.value_type)) {
+    const av = evalExpr(r.actual_var, ctx);
+    if (av.value === UNKNOWN) compliance = '계획값 미입력';
+    else {
+      actual = Number(av.value);
+      const ok = r.value_type === 'MIN' ? actual >= value : r.value_type === 'MAX' ? actual <= value : actual === value;
+      compliance = ok ? '적합' : '부적합';
+    }
+  }
+  return out('적용', value, compliance, actual);
+}
+
 export function deriveDesignRequirements(projectId, userName) {
   const project = get('SELECT * FROM projects WHERE id = ?', projectId);
   const cache = loadMasterCache(project);
-  const fluids = new Map(all('SELECT * FROM p_fluid WHERE project_id = ? AND module = ? AND deleted = 0', projectId, 'ENG').map((f) => [f.id, f]));
+  const fluids = new Map(all('SELECT * FROM p_fluid WHERE project_id = ? AND module = ? AND deleted = 0', projectId, 'ENG').map((f) => [f.id, loadFluid(f.id)]));
   const assets = all('SELECT * FROM p_asset WHERE project_id = ? AND module = ? AND deleted = 0', projectId, 'ENG');
   const reqs = activeRows('DESIGN_REQ_DB', cache.opts);
-  const warnings = [];
+  const warnings = [...verificationWarnings(cache.opts)];
   if (!reqs.length) warnings.push('설계기준 DB(DESIGN_REQ_DB)에 유효한 데이터가 없습니다 — 요구조건이 없는 것이 아니라 도출 불가 상태입니다.');
   const notes = new Map(all('SELECT asset_id, req_id, user_note, confirmed FROM eng_requirement WHERE project_id = ?', projectId).map((r) => [`${r.asset_id}|${r.req_id}`, r]));
   let count = 0;
@@ -895,20 +1285,14 @@ export function deriveDesignRequirements(projectId, userName) {
       const ctx = assetCtx(a, fluids.get(a.fluid_id), cache, project);
       for (const r of reqs) {
         if (r.target_kind && r.target_kind !== 'ANY' && r.target_kind !== a.asset_kind) continue;
-        const t = testExpr(r.condition, ctx);
-        if (t.result === 'FALSE') continue;
-        let value = r.value;
-        let missing = t.missing;
-        if (t.result === 'TRUE' && r.value_expr) {
-          const ev = evalExpr(r.value_expr, ctx);
-          if (ev.value === UNKNOWN) { value = null; missing = [...missing, ...ev.missing]; } else value = Number(ev.value);
-        }
+        const e = evaluateDesignReq(r, ctx);
+        if (!e) continue;
         const keep = notes.get(`${a.id}|${r.req_id}`);
-        run(`INSERT INTO eng_requirement(project_id, asset_id, req_id, category, title, result, requirement_text, value_type, value, value_unit, law_ref, missing, data_class, master_rev, master_snapshot, user_note, confirmed, derived_at)
-             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-        projectId, a.id, r.req_id, r.category, r.title, t.result === 'TRUE' && (value != null || r.value_type === 'TEXT' || !r.value_expr) ? '적용' : '추가 정보 필요',
-        r.requirement_text, r.value_type, value, r.value_unit, lawLabel(r), JSON.stringify(missing), r.data_class, r._rev, JSON.stringify(r),
-        keep?.user_note ?? null, keep?.confirmed ?? 0, now());
+        run(`INSERT INTO eng_requirement(project_id, asset_id, req_id, category, title, result, requirement_text, value_type, value, value_unit, law_ref, missing, data_class, master_rev, master_snapshot, user_note, confirmed, derived_at, compliance, actual_value, detail)
+             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        projectId, a.id, r.req_id, r.category, r.title, e.result,
+        r.requirement_text, r.value_type, e.value, r.value_unit, lawLabel(r), JSON.stringify(e.missing), r.data_class === 'REAL' && r.verification_status !== '검증 완료' ? 'UNVERIFIED' : r.data_class, r._rev, JSON.stringify(r),
+        keep?.user_note ?? null, keep?.confirmed ?? 0, now(), e.compliance, e.actual, JSON.stringify(e.detail));
         count++;
       }
       // 설계 단계 적용 법령/요구조건 요약 저장 (실행 모듈 참고용)
@@ -928,20 +1312,34 @@ export function deriveDesignRequirements(projectId, userName) {
 /* ------------------------------------------------------------------ */
 /* 설계 ↔ 실행 연계                                                      */
 /* ------------------------------------------------------------------ */
-export const FLUID_SYNC_FIELDS = ['fluid_uid', 'fluid_code', 'name', 'state', 'mixture', 'composition', 'concentration', 'op_pressure', 'design_pressure', 'pressure_unit', 'op_temp', 'design_temp'];
+export const FLUID_SYNC_FIELDS = ['fluid_uid', 'fluid_code', 'name', 'state', 'mixture', 'composition', 'concentration', 'op_pressure', 'design_pressure', 'pressure_unit', 'op_temp', 'design_temp', 'ext'];
 export const ASSET_SYNC_FIELDS = ['asset_kind', 'tag_no', 'name', 'type_code', 'capacity', 'capacity_unit', 'storage_qty', 'storage_unit', 'handling_qty', 'handling_unit',
   'manufacture_qty', 'manufacture_unit', 'use_qty', 'use_unit', 'op_pressure', 'design_pressure', 'pressure_unit', 'op_temp', 'design_temp', 'nominal_size', 'pipe_install',
   'length_m', 'material', 'roles', 'legal_facility', 'process_unit', 'facility_group', 'inside_site', 'install_env', 'install_location', 'burial_depth_m', 'near_building_m',
-  'adjacent_utilities', 'env_notes', 'change_type', 'existing_permit_codes', 'design_laws', 'design_requirements_summary', 'fluid_uid_ref'];
+  'adjacent_utilities', 'env_notes', 'change_type', 'existing_permit_codes', 'design_laws', 'design_requirements_summary', 'ext', 'fluid_uid_ref'];
 
 function snapshotOf(entity, row) {
   const fields = entity === 'FLUID' ? FLUID_SYNC_FIELDS : ASSET_SYNC_FIELDS;
   const o = {};
   for (const f of fields) {
     if (f === 'fluid_uid_ref') { o[f] = row.fluid_id ? get('SELECT fluid_uid FROM p_fluid WHERE id = ?', row.fluid_id)?.fluid_uid ?? null : null; continue; }
+    if (f === 'ext') { for (const [k, v] of Object.entries(parseExt(row.ext))) if (v !== null && v !== '') o[`ext.${k}`] = Array.isArray(v) ? v.join(',') : v; continue; }
     o[f] = row[f] ?? null;
   }
+  if (entity === 'FLUID') o.components = componentSummary(row.id);
   return o;
+}
+
+function componentSummary(fluidId) {
+  const c = all('SELECT * FROM p_fluid_component WHERE fluid_id = ? ORDER BY sort_order, id', fluidId);
+  return c.length ? c.map((x) => `${x.component_code || x.component_name}:${x.wt_pct ?? '?'}wt%${x.vol_pct != null ? `/${x.vol_pct}vol%` : ''}`).join('; ') : null;
+}
+
+export function copyComponents(fromId, toId) {
+  run('DELETE FROM p_fluid_component WHERE fluid_id = ?', toId);
+  for (const c of all('SELECT * FROM p_fluid_component WHERE fluid_id = ? ORDER BY sort_order, id', fromId)) {
+    run('INSERT INTO p_fluid_component(fluid_id, component_code, component_name, wt_pct, vol_pct, sort_order) VALUES(?,?,?,?,?,?)', toId, c.component_code, c.component_name, c.wt_pct, c.vol_pct, c.sort_order);
+  }
 }
 
 export function importDesignData(projectId, assetIds, userName) {
@@ -959,6 +1357,7 @@ export function importDesignData(projectId, assetIds, userName) {
       const r = run(`INSERT INTO p_fluid(project_id, module, ${cols.join(',')}, remarks, design_ref_id, created_at, updated_at, updated_by) VALUES(?, 'EXE', ${cols.map(() => '?').join(',')}, ?, ?, ?, ?, ?)`,
         projectId, ...cols.map((c) => f[c] ?? null), f.remarks, f.id, now(), now(), userName);
       const exeId = Number(r.lastInsertRowid);
+      copyComponents(f.id, exeId);
       run(`INSERT INTO design_exe_mapping(project_id, entity, design_id, exe_id, imported_snapshot, imported_at, imported_by) VALUES(?, 'FLUID', ?, ?, ?, ?, ?)`,
         projectId, f.id, exeId, JSON.stringify(snapshotOf('FLUID', f)), now(), userName);
       results.fluids++;
@@ -1018,6 +1417,7 @@ export function acceptDesignChange(projectId, mappingId, userName) {
         logHistory({ projectId, entity: m.entity, entityId: m.exe_id, action: 'DESIGN_SYNC', field: c.field, before: exe[c.field], after: d[c.field], user: userName });
       }
       run(`UPDATE ${table} SET ${fields.map((f) => `${f} = ?`).join(', ')}, updated_at = ?, updated_by = ? WHERE id = ?`, ...fields.map((f) => d[f] ?? null), now(), userName, m.exe_id);
+      if (m.entity === 'FLUID') copyComponents(m.design_id, m.exe_id);
       if (m.entity === 'ASSET' && d.fluid_id) {
         const fm = get(`SELECT exe_id FROM design_exe_mapping WHERE project_id = ? AND entity = 'FLUID' AND design_id = ?`, projectId, d.fluid_id);
         if (fm) run('UPDATE p_asset SET fluid_id = ? WHERE id = ?', fm.exe_id, m.exe_id);

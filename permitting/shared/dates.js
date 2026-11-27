@@ -68,3 +68,37 @@ export function maxDate(...ds) {
   const v = ds.filter(Boolean).sort();
   return v[v.length - 1] || null;
 }
+
+/** n개월 이동. 말일 보정 (예: 1/31 + 1개월 → 2/28) */
+export function addMonths(s, n) {
+  const d = parseDate(s);
+  if (!d) return null;
+  const day = d.getUTCDate();
+  const t = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + n, 1));
+  const last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate();
+  t.setUTCDate(Math.min(day, last));
+  return fmt(t);
+}
+
+/**
+ * 법정 기간 이동
+ * @param unit DAY | MONTH | YEAR
+ * @param dayType CALENDAR | BUSINESS (BUSINESS 는 DAY 단위에서만 의미)
+ */
+export function addPeriod(s, n, unit = 'DAY', dayType = 'CALENDAR', holidays) {
+  if (!s) return null;
+  if (unit === 'MONTH') return addMonths(s, n);
+  if (unit === 'YEAR') return addMonths(s, n * 12);
+  return addDays(s, n, dayType, holidays);
+}
+
+/** 휴일(주말·공휴일)에 해당하면 다음/직전 영업일로 이동. mode: NONE | NEXT_BUSINESS | PREV_BUSINESS */
+export function shiftOffHoliday(s, mode, holidays = new Set()) {
+  if (!s || !mode || mode === 'NONE') return s;
+  let cur = s;
+  const step = mode === 'NEXT_BUSINESS' ? 1 : -1;
+  while (!isBusinessDay(cur, holidays)) cur = addCalendarDays(cur, step);
+  return cur;
+}
+
+export const PERIOD_UNIT_LABEL = { DAY: '일', MONTH: '개월', YEAR: '년' };

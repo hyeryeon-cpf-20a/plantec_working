@@ -78,6 +78,11 @@
 | `project.business_type` | 사업 종류 |
 | `project.site_industry` | 사업장 업종 |
 | `project.existing_permit_codes` | 사업장 기존 인허가 코드 목록 |
+| `asset.<변수명> / pf.<변수명> / project.<변수명>` | Variable DB(VARIABLE_DEF)에 등록한 추가 판정 변수 (예: asset.road_crossing, asset.mawp, asset.release_grade) |
+| `agg.max_<변수명> / agg.min_<변수명> / agg.sum_<변수명>` | Variable DB 숫자 변수의 판정 단위 최대·최소·합계 |
+| `comp_kg('성분코드', '기준')` | 혼합유체 성분량(kg). 기준: storage/handling/manufacture/use. 판정 단위 합산. 예: comp_kg('NH3', 'storage') |
+| `comp_pct('성분코드')` | 성분 농도 wt% (판정 단위 최대값) |
+| `ratio_sum('기준', '코드1', 규정량1, '코드2', 규정량2, ...)` | 규정량 대비 비율 합산 Σ(성분량/규정량) |
 
 연산자: `and or not == != > >= < <= in [..] contains + - * /` · 함수: `exists(x) coalesce(a,b) min max lower upper`
 3치 논리: 값이 없으면 UNKNOWN → 판정 "추가 정보 필요" (비대상 아님).
@@ -210,10 +215,23 @@
 | `target_kind` | 적용 대상 | 선택값 | Y | ANY / EQUIPMENT / LINE |  |  |  |
 | `condition` | 적용 조건식 | 조건식 | Y |  |  |  | 예: fluid.flammable and asset.design_pressure >= 1 |
 | `requirement_text` | 요구조건 내용 | 긴 문자 | Y |  |  |  |  |
-| `value_type` | 기준값 유형 | 선택값 |  | MIN / MAX / EQ / TEXT |  |  |  |
+| `value_type` | 기준값 유형 | 선택값 |  | MIN / MAX / EQ / TEXT / EXPERT |  |  | MIN=이상 확보, MAX=이하, EQ=일치, TEXT=문장 요구조건, EXPERT=전문 계산 필요(값을 출력하지 않음) |
 | `value` | 기준값 | 숫자 |  |  |  |  |  |
 | `value_expr` | 기준값 계산식 | 조건식 |  |  |  |  | 저장량 등에 따라 계산되거나 구간별로 달라지는 경우 (if, sqrt, cbrt, pow 사용 가능). value보다 우선 |
 | `value_unit` | 단위 | 문자 |  |  |  |  |  |
+| `base_facility` | 기준 설비 | 문자 |  |  |  |  | 거리 기준 (예: 저장설비, 처리설비, 매설배관) |
+| `target_facility` | 비교 대상 시설 | 문자 |  |  |  |  | 예: 보호시설, 화기 취급장소, 타 지하매설물 |
+| `measure_from` | 측정 시작점 | 선택값 |  | 배관 외면 / 배관 상단 / 배관 중심선 / 설비 외면 / 설비 중심 / 저장설비 외면 / 방류둑 내측 / 부지 경계선 / 건축물 외벽 / 도로 경계 / 지표면 / 노면 / 궤도 하면 / 타 매설물 외면 / 기타 |  |  |  |
+| `measure_to` | 측정 종료점 | 선택값 |  | 배관 외면 / 배관 상단 / 배관 중심선 / 설비 외면 / 설비 중심 / 저장설비 외면 / 방류둑 내측 / 부지 경계선 / 건축물 외벽 / 도로 경계 / 지표면 / 노면 / 궤도 하면 / 타 매설물 외면 / 기타 |  |  |  |
+| `measure_method` | 측정방법 | 선택값 |  | 수평거리 / 수직거리 / 최단거리(직선) / 지표면 기준 깊이 / 노면 기준 깊이 / 기타 |  |  |  |
+| `exception_condition` | 예외조건식 | 조건식 |  |  |  |  | 참이면 이 요구조건을 "적용 제외"로 기록 (근거 유지) |
+| `exception_text` | 예외 내용 | 긴 문자 |  |  |  |  |  |
+| `relaxation_condition` | 완화조건식 | 조건식 |  |  |  |  | 참이면 완화 기준값 적용 (예: 방호벽·보호판 설치) |
+| `relaxation_value` | 완화 기준값 | 숫자 |  |  |  |  |  |
+| `relaxation_value_expr` | 완화 기준값 계산식 | 조건식 |  |  |  |  | 완화 시 값 계산식 (relaxation_value보다 우선) |
+| `relaxation_text` | 완화 내용 | 긴 문자 |  |  |  |  |  |
+| `expert_condition` | 전문 검토 조건식 | 조건식 |  |  |  |  | 참이면 기준값을 출력하지 않고 "전문 검토 필요" (예: 방폭 위험장소 범위 계산이 필요한 경우) |
+| `actual_var` | 계획값 변수 | 문자 |  |  |  |  | 설계 계획값이 들어있는 판정 변수 (예: asset.burial_depth_m). 입력 시 기준값과 비교해 적합/부적합 표시 |
 | `law_id` | 근거 법령 ID | 참조 ID |  |  |  | LAW_DB.law_id | LAW_DB.law_id |
 | `article` | 조문/별표 | 문자 |  |  |  |  | 예: 제00조 제0항, 별표 0 |
 | `data_class` | 데이터 구분 | 선택값 | Y | REAL / TEST |  |  | [공통] REAL=실제 법령 데이터, TEST=테스트 데이터 (판정 결과에 TEST 표시) |
@@ -362,10 +380,14 @@
 | `permit_code` | 인허가 코드 | 참조 ID | Y |  |  | PERMIT_MASTER.permit_code |  |
 | `milestone` | 기준일 | 선택값 | Y | START / MATERIAL_ORDER / FABRICATION / DELIVERY / FOUNDATION / INSTALLATION / WELDING / BURIAL / CONCEAL / INSULATION / PRESSURE_TEST / LEAK_TEST / COMPLETION / TEST / COMMISSIONING / USE_START / OPERATION_START / CHANGE_EVENT / PRIOR_APPROVAL / CERT_EXPIRY |  |  | START=착공일, MATERIAL_ORDER=자재 발주일, FABRICATION=설비 제작일, DELIVERY=설비 반입일, FOUNDATION=기초 시공일, INSTALLATION=설비 설치일, WELDING=배관 용접일, BURIAL=배관 매설일, CONCEAL=은폐 공정일, INSULATION=보온 시공일, PRESSURE_TEST=내압시험일, LEAK_TEST=기밀시험일, COMPLETION=공사 완료일, TEST=시험일, COMMISSIONING=시운전일, USE_START=사용개시일, OPERATION_START=가동개시일, CHANGE_EVENT=변경사항 발생일, PRIOR_APPROVAL=선행 인허가 승인일, CERT_EXPIRY=검사 유효기간 만료일 |
 | `prior_permit_code` | 선행 인허가 코드 | 참조 ID |  |  |  | PERMIT_MASTER.permit_code | milestone=PRIOR_APPROVAL일 때 |
-| `offset_days` | 일수 | 정수 | Y |  | 일 |  |  |
+| `offset_days` | 기간 (수) | 정수 | Y |  |  |  | 기간 단위(offset_unit)의 수. 컬럼명은 호환을 위해 offset_days 유지 |
+| `offset_unit` | 기간 단위 | 선택값 | Y | DAY / MONTH / YEAR |  |  | DAY=일, MONTH=개월(말일 보정), YEAR=년 |
 | `direction` | 방향 | 선택값 | Y | BEFORE / AFTER |  |  |  |
-| `day_type` | 일수 계산 | 선택값 | Y | CALENDAR / BUSINESS |  |  | CALENDAR=달력일, BUSINESS=영업일(주말·HOLIDAY 제외) |
+| `day_type` | 일수 계산 | 선택값 | Y | CALENDAR / BUSINESS |  |  | CALENDAR=달력일, BUSINESS=영업일(주말·HOLIDAY 제외, DAY 단위만) |
 | `requirement_kind` | 기한 성격 | 선택값 | Y | SUBMIT / APPROVE |  |  | SUBMIT=기준일 전 제출만, APPROVE=기준일 전 승인 완료 |
+| `boundary` | 완료 경계 | 선택값 | Y | BY_DATE / BEFORE_EVENT |  |  | BY_DATE=산정일 당일까지, BEFORE_EVENT="착공 전"처럼 기준 행위 개시 전(산정일 전일)까지 |
+| `end_on_holiday` | 기한일이 휴일일 때 | 선택값 | Y | NONE / NEXT_BUSINESS / PREV_BUSINESS |  |  | NONE=그대로, NEXT_BUSINESS=다음 영업일로, PREV_BUSINESS=직전 영업일로 (법적 근거에 따라 선택) |
+| `condition` | 적용 조건식 | 조건식 |  |  |  |  | 조건에 따라 기한이 다른 경우. 비우면 항상. 연결 설비 중 하나라도 참이면 적용 |
 | `law_id` | 근거 법령 ID | 참조 ID |  |  |  | LAW_DB.law_id | LAW_DB.law_id |
 | `article` | 조문/별표 | 문자 |  |  |  |  | 예: 제00조 제0항, 별표 0 |
 | `data_class` | 데이터 구분 | 선택값 | Y | REAL / TEST |  |  | [공통] REAL=실제 법령 데이터, TEST=테스트 데이터 (판정 결과에 TEST 표시) |
@@ -383,8 +405,10 @@
 |---|---|---|---|---|---|---|---|
 | `proc_id` (PK) | 처리기간 ID | 문자 | Y |  |  |  |  |
 | `permit_code` | 인허가 코드 | 참조 ID | Y |  |  | PERMIT_MASTER.permit_code |  |
-| `processing_days` | 법정 처리기간 | 정수 | Y |  | 일 |  |  |
+| `processing_days` | 법정 처리기간 (수) | 정수 | Y |  |  |  | 처리기간 단위(processing_unit)의 수 |
+| `processing_unit` | 기간 단위 | 선택값 | Y | DAY / MONTH / YEAR |  |  |  |
 | `day_type` | 일수 계산 | 선택값 | Y | CALENDAR / BUSINESS |  |  |  |
+| `condition` | 적용 조건식 | 조건식 |  |  |  |  | 조건에 따라 처리기간이 다른 경우. 비우면 항상 |
 | `law_id` | 근거 법령 ID | 참조 ID |  |  |  | LAW_DB.law_id | LAW_DB.law_id |
 | `article` | 조문/별표 | 문자 |  |  |  |  | 예: 제00조 제0항, 별표 0 |
 | `data_class` | 데이터 구분 | 선택값 | Y | REAL / TEST |  |  | [공통] REAL=실제 법령 데이터, TEST=테스트 데이터 (판정 결과에 TEST 표시) |
@@ -463,9 +487,32 @@
 | `succ_code` | 후행 코드 | 문자 | Y |  |  |  |  |
 | `relation` | 관계 성격 | 선택값 | Y | LEGAL / INTERNAL |  |  |  |
 | `lag_days` | 최소 간격 | 정수 |  |  | 일 |  |  |
+| `boundary` | 완료 경계 | 선택값 | Y | BY_DATE / BEFORE_EVENT |  |  | BEFORE_EVENT=선행 완료일이 후행일보다 앞서야 함, BY_DATE=같은 날 허용 |
 | `relation_desc` | 관계 설명 | 긴 문자 | Y |  |  |  |  |
 | `law_id` | 근거 법령 ID | 참조 ID |  |  |  | LAW_DB.law_id | LAW_DB.law_id |
 | `article` | 조문/별표 | 문자 |  |  |  |  | 예: 제00조 제0항, 별표 0 |
+| `data_class` | 데이터 구분 | 선택값 | Y | REAL / TEST |  |  | [공통] REAL=실제 법령 데이터, TEST=테스트 데이터 (판정 결과에 TEST 표시) |
+| `verification_status` | 검증 상태 | 선택값 | Y | 미검증 / 검증 중 / 검증 완료 / 폐기 |  |  | [공통]  |
+| `source_ref` | 출처 | 문자 |  |  |  |  | [공통] 공식 출처(법제처 조문, 고시 번호, KGS Code 등) |
+| `effective_date` | 시행일 | 날짜(YYYY-MM-DD) |  |  |  |  | [공통] 이 데이터가 유효한 시행일. 프로젝트 기준일 이후 시행 데이터는 판정에서 제외 |
+| `expiry_date` | 폐지일 | 날짜(YYYY-MM-DD) |  |  |  |  | [공통] 폐지/개정으로 효력이 없어진 날 |
+| `remarks` | 비고 | 긴 문자 |  |  |  |  | [공통]  |
+
+### VARIABLE_DEF — Variable DB (판정 변수)
+
+프로젝트 입력 화면에 추가할 판정 변수. 법령 조사 중 새 입력값이 필요하면 여기에 등록 → 설비/배관/유체/프로젝트 입력 화면과 조건식에서 바로 사용. · PK: `var_name`
+
+| 필드명 | 항목명 | 형식 | 필수 | 허용값 | 단위 | 참조 | 설명 |
+|---|---|---|---|---|---|---|---|
+| `var_name` (PK) | 판정 변수명 | 문자 | Y |  |  |  | 영문 소문자·숫자·_ (예: road_type). 조건식에서 asset.road_type / pf.<이름> / project.<이름> 으로 사용 |
+| `target` | 입력 대상 | 선택값 | Y | EQUIPMENT / LINE / ASSET / FLUID / PROJECT |  |  | EQUIPMENT=설비, LINE=배관, ASSET=설비+배관, FLUID=프로젝트 유체, PROJECT=프로젝트(사업장) |
+| `label` | 입력 항목명 | 문자 | Y |  |  |  |  |
+| `data_type` | 데이터 형식 | 선택값 | Y | num / int / text / bool / enum / multi / date |  |  | num=숫자, int=정수, text=문자, bool=예/아니오, enum=선택(1개), multi=선택(여러 개), date=날짜 |
+| `unit` | 기준 단위 | 문자 |  |  |  |  | 입력 화면에 표시. 숫자는 이 단위로 입력 (자동 환산 없음) |
+| `allowed_values` | 허용값 | 긴 문자 |  |  |  |  | enum/multi 일 때 쉼표로 구분 (예: 평행,교차) |
+| `ui_group` | 화면 그룹 | 문자 |  |  |  |  | 입력 화면에서 묶어 보여줄 제목 (예: 매설배관 조건) |
+| `description` | 설명 | 긴 문자 |  |  |  |  |  |
+| `sort_order` | 표시 순서 | 정수 |  |  |  |  |  |
 | `data_class` | 데이터 구분 | 선택값 | Y | REAL / TEST |  |  | [공통] REAL=실제 법령 데이터, TEST=테스트 데이터 (판정 결과에 TEST 표시) |
 | `verification_status` | 검증 상태 | 선택값 | Y | 미검증 / 검증 중 / 검증 완료 / 폐기 |  |  | [공통]  |
 | `source_ref` | 출처 | 문자 |  |  |  |  | [공통] 공식 출처(법제처 조문, 고시 번호, KGS Code 등) |
@@ -518,7 +565,7 @@
 | 필드명 | 항목명 | 형식 | 필수 | 허용값 | 단위 | 참조 | 설명 |
 |---|---|---|---|---|---|---|---|
 | `history_id` (PK) | 이력 ID | 문자 | Y |  |  |  |  |
-| `table_name` | 대상 DB | 선택값 | Y | FLUID_DB / EQUIPMENT_DB / PIPING_DB / FACILITY_MASTER / LAW_DB / DESIGN_REQ_DB / PERMIT_AUTHORITY / PERMIT_MASTER / PERMIT_APPLICABILITY / PERMIT_EXEMPTION / PERMIT_CHANGE_RULE / PERMIT_DEEMED_APPROVAL / PERMIT_DEADLINE / PERMIT_PROCESSING_TIME / PERMIT_DOCUMENT / PERMIT_INSPECTION / PERMIT_SEQUENCE / HOLIDAY / LAW_COVERAGE |  |  |  |
+| `table_name` | 대상 DB | 선택값 | Y | FLUID_DB / EQUIPMENT_DB / PIPING_DB / FACILITY_MASTER / LAW_DB / DESIGN_REQ_DB / PERMIT_AUTHORITY / PERMIT_MASTER / PERMIT_APPLICABILITY / PERMIT_EXEMPTION / PERMIT_CHANGE_RULE / PERMIT_DEEMED_APPROVAL / PERMIT_DEADLINE / PERMIT_PROCESSING_TIME / PERMIT_DOCUMENT / PERMIT_INSPECTION / PERMIT_SEQUENCE / VARIABLE_DEF / HOLIDAY / LAW_COVERAGE |  |  |  |
 | `record_key` | 대상 레코드 키 | 문자 | Y |  |  |  |  |
 | `action` | 구분 | 선택값 | Y | 조사 / 검증 / 수정 / 폐기 / 재검증 |  |  |  |
 | `verified_by` | 검증자 | 문자 |  |  |  |  |  |
@@ -562,6 +609,7 @@ Master DB와 분리된 프로젝트별 데이터입니다. (SQLite 테이블: pr
 |---|---|---|---|---|---|---|
 | `law_basis_date` | 기본 적용 법령 기준일 | date |  |  |  | 이 날짜 기준 시행 중인 Master 데이터만 판정에 사용 (비우면 전체) |
 | `use_test_data` | 테스트 법령 데이터 사용 | bool |  |  |  | TEST 데이터 사용 시 모든 판정 결과에 TEST 표시 |
+| `allow_unverified` | 검증 전 법령 데이터 포함 (검토용 판정) | bool |  |  |  | 기본: 검증 완료 REAL 데이터만 사용. 켜면 미검증·검증 중 데이터도 사용하며 결과에 "미검증 포함" 표시 |
 | `internal_buffer_days` | 내부 목표 여유일 | int |  |  | 일 | 법정 기한 대비 내부 목표일 (회사 기준, 법정값 아님) |
 | `doc_prep_days` | 서류 준비기간 | int |  |  | 일 |  |
 | `internal_review_days` | 내부 검토기간 | int |  |  | 일 |  |

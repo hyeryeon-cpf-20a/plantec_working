@@ -27,6 +27,7 @@ export const PROJECT_FIELDS = [
 export const PROJECT_SETTING_FIELDS = [
   { name: 'law_basis_date', label: '기본 적용 법령 기준일', type: 'date', desc: '이 날짜 기준 시행 중인 Master 데이터만 판정에 사용 (비우면 전체)' },
   { name: 'use_test_data', label: '테스트 법령 데이터 사용', type: 'bool', desc: 'TEST 데이터 사용 시 모든 판정 결과에 TEST 표시' },
+  { name: 'allow_unverified', label: '검증 전 법령 데이터 포함 (검토용 판정)', type: 'bool', desc: '기본: 검증 완료 REAL 데이터만 사용. 켜면 미검증·검증 중 데이터도 사용하며 결과에 "미검증 포함" 표시' },
   { name: 'internal_buffer_days', label: '내부 목표 여유일', type: 'int', unit: '일', desc: '법정 기한 대비 내부 목표일 (회사 기준, 법정값 아님)' },
   { name: 'doc_prep_days', label: '서류 준비기간', type: 'int', unit: '일' },
   { name: 'internal_review_days', label: '내부 검토기간', type: 'int', unit: '일' },

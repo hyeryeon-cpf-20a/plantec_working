@@ -2,6 +2,7 @@ import { Router } from 'express';
 import multer from 'multer';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import AdmZip from 'adm-zip';
 import { all, get, run, now, db, openDb, closeDb, DATA_DIR, DB_PATH, FILES_DIR, BACKUP_DIR } from '../db.js';
 import { login, logout, hashPassword, verifyPassword, requireAuth, requireRole, publicUser, HttpError, ROLES } from '../auth.js';
@@ -69,6 +70,18 @@ r.put('/users/:id', requireRole('ADMIN'), ah((req, res) => {
 
 /* ------------------------------ 프로그램 설정 ------------------------------ */
 r.get('/settings', ah((_req, res) => res.json(Object.fromEntries(all('SELECT key, value FROM app_settings').map((x) => [x.key, x.value])))));
+r.get('/server-info', requireRole('ADMIN'), ah((_req, res) => {
+  const port = Number(process.env.PORT || 8080);
+  const host = process.env.HOST || '127.0.0.1';
+  const ips = Object.values(os.networkInterfaces()).flat().filter((i) => i && i.family === 'IPv4' && !i.internal).map((i) => i.address);
+  res.json({
+    host, port, lan_shared: host === '0.0.0.0',
+    urls: host === '0.0.0.0' ? ips.map((ip) => `http://${ip}:${port}`) : [`http://${host}:${port}`],
+    data_dir: DATA_DIR, backup_hour: process.env.PLANTEC_BACKUP_HOUR ?? '', backup_keep: process.env.PLANTEC_BACKUP_KEEP ?? '30',
+    node: process.version, users: get('SELECT COUNT(*) n FROM users WHERE active = 1').n,
+  });
+}));
+
 r.put('/settings', requireRole('ADMIN'), ah((req, res) => {
   for (const [k, v] of Object.entries(req.body || {})) run('INSERT INTO app_settings(key, value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', k, v == null ? null : String(v));
   res.json({ ok: true });

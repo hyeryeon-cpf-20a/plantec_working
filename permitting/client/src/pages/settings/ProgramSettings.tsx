@@ -9,6 +9,7 @@ export default function ProgramSettings() {
   const me = useUser();
   const { data } = useData(() => api.get('/settings'), []);
   const { data: info } = useData(() => api.get('/app-info'), []);
+  const { data: srv } = useData(() => (me.role === 'ADMIN' ? api.get('/server-info') : Promise.resolve(null)), []);
   const [v, setV] = useState<any>({});
   useEffect(() => { if (data) setV(data); }, [data]);
   const run = useRun();
@@ -17,6 +18,13 @@ export default function ProgramSettings() {
       <div className="page-head"><h1>프로그램 설정</h1></div>
       <div className="panel"><div className="ph"><h3>일반</h3>{me.role === 'ADMIN' && <button className="btn primary" onClick={() => run(() => api.put('/settings', v), '저장됨')}>저장</button>}</div>
         <div className="pb form">{KEYS.map(([k, l]) => <div key={k} className="field"><label>{l}</label><input className="inp" value={v[k] || ''} readOnly={me.role !== 'ADMIN'} onChange={(e) => setV({ ...v, [k]: e.target.value })} /></div>)}</div></div>
+      {srv && <div className="panel"><div className="ph"><h3>서버 · 접속 정보</h3></div><div className="pb kv">
+        <span className="k">직원 접속 주소</span><span>{srv.urls.map((u: string) => <div key={u}><b className="mono">{u}</b></div>)}{!srv.lan_shared && <div className="small" style={{ color: 'var(--orange)' }}>현재 이 서버 PC에서만 접속 가능 — 사내 공유는 config.env 에서 HOST=0.0.0.0 후 재시작</div>}</span>
+        <span className="k">데이터 위치</span><span className="mono">{srv.data_dir}</span>
+        <span className="k">자동 백업</span><span>{srv.backup_hour !== '' ? `매일 ${srv.backup_hour}시 · 최근 ${srv.backup_keep}개 보관` : '꺼짐 (config.env 의 PLANTEC_BACKUP_HOUR)'}</span>
+        <span className="k">활성 사용자</span><span>{srv.users}명</span>
+        <span className="k">Node.js</span><span>{srv.node}</span>
+      </div></div>}
       <div className="panel"><div className="ph"><h3>운영 환경 · 보안</h3></div><div className="pb small">
         <ul>
           <li>{info?.name} {info?.version} — {info?.name_ko}</li>

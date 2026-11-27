@@ -1,0 +1,14 @@
+# 사용: docker compose up -d   →  http://서버IP:8080
+services:
+  plantec:
+    build: .
+    image: plantec-permitting:latest
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      TZ: Asia/Seoul
+      PLANTEC_BACKUP_HOUR: "2"
+      PLANTEC_BACKUP_KEEP: "30"
+    volumes:
+      - ./data:/app/data   # DB · 첨부파일 · 백업 (이 폴더를 사내 백업 대상에 포함)

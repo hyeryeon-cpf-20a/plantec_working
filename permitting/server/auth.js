@@ -3,7 +3,7 @@ import { all, get, run, now } from './db.js';
 
 export const ROLES = ['ADMIN', 'DB_ADMIN', 'USER', 'VIEWER'];
 export const PROJECT_ROLES = ['OWNER', 'EDITOR', 'VIEWER'];
-const SESSION_HOURS = 12;
+const SESSION_HOURS = Number(process.env.PLANTEC_SESSION_HOURS || 12);
 
 export function hashPassword(pw) {
   const salt = crypto.randomBytes(16);

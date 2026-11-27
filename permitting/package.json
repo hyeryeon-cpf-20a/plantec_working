@@ -4,7 +4,9 @@
   "version": "0.1.0",
   "description": "PLANTEC Permitting System - 플랜텍 인허가 통합관리 시스템",
   "type": "module",
-  "engines": { "node": ">=22.13" },
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
     "dev:server": "node --watch server/index.js",
     "dev:client": "vite",
@@ -12,7 +14,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "start": "node server/index.js",
     "gen:docs": "node scripts/gen-docs.js",
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js",
+    "package": "node scripts/package.js"
   },
   "dependencies": {
     "adm-zip": "^0.5.16",

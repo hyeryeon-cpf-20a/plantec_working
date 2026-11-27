@@ -7,7 +7,8 @@
 | 01_system-design.md (본 문서) | 1. 시스템 아키텍처 · 2. DB 관계도 · 3. 화면 구성도 · 4. 설계↔실행 연계 구조 · 5. 기술 스택 · 8. 단계별 구현 범위 |
 | [02_field-definitions.md](02_field-definitions.md) | 6. DB별 필드 정의서 (스키마에서 자동 생성) |
 | [`templates/`](../templates) | 7. Excel Import Template (전체 / DB별) |
-| [03_operation-guide.md](03_operation-guide.md) | 설치·운영·법령 DB 구축 절차 |
+| [03_operation-guide.md](03_operation-guide.md) | 운영·법령 DB 구축 절차 |
+| [04_install-guide.md](04_install-guide.md) | 사내 서버 설치 (Windows / Linux / Docker, 오프라인 패키지) |
 
 ---
 

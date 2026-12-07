@@ -1,0 +1,3232 @@
+# frozen_string_literal: true
+
+require 'sketchup.rb'
+require 'csv'
+require 'json'
+require 'base64'
+
+module HyeRyeonTools
+  module FinalSafetycontrol
+    extend self
+
+    PLUGIN_NAME = 'PLANTEC_안전난간 도구'.freeze
+
+    # =========================================================
+    # 기본 치수
+    # =========================================================
+
+    POST_SPACING        = 1200.mm
+    DEFAULT_RAIL_HEIGHT  = 1100.mm
+    END_POST_HEIGHT_DIFF = 59.mm
+    POST_DIAMETER       = 42.7.mm
+    CORNER_POST_OFFSET  = 250.mm
+
+    # 코너 사이 구간이 이 길이 이하로 짧으면, 양쪽 모서리에서
+    # 각각 250mm씩 이격한 기둥 2개가 서로 겹치거나 위치가
+    # 뒤바뀔 수 있으므로 구간 정중앙에 기둥 1개만 세운다.
+    # (양쪽 250mm 이격 기준이므로 250 + 250 = 500mm가 임계값이다.)
+    SHORT_CORNER_LIMIT = 500.mm
+
+    # 코너 사이 구간이 이 길이 이하로 아주 짧으면, 기둥 1개를
+    # 세울 공간조차 실익이 없다고 보고 기둥을 아예 설치하지 않는다.
+    # (POST_OMIT_LIMIT < SHORT_CORNER_LIMIT 이어야 의미가 있다.)
+    POST_OMIT_LIMIT = 300.mm
+
+    LOWER_RAIL_DIAMETER  = 19.mm
+    MIDDLE_RAIL_DIAMETER = 19.mm
+    TOP_RAIL_DIAMETER    = 42.7.mm
+
+    LOWER_MIDDLE_OFFSET = 20.mm
+    TOE_BOARD_OFFSET    = 20.mm
+
+    TOE_BOARD_BOTTOM       = 5.mm
+    TOE_BOARD_HEIGHT       = 100.mm
+    TOE_BOARD_THICKNESS    = 6.mm
+    TOE_BOARD_END_TRIM     = 10.mm
+    TOE_BOARD_INNER_TRIM   = 17.mm
+    TOE_BOARD_OUTER_EXTEND = 23.mm
+
+    # 발끝막이판 수평↔경사 전환구간 연장 거리
+    # 경사 시작·종료 기둥(CORNER_POST_OFFSET, 250mm) 위치까지 그대로
+    # 연장하면 수평 발끝막이판이 지나치게 길어지므로, 양쪽 전환구간
+    # 모두 180mm씩 덜 연장한다.
+    TOE_BOARD_SLOPE_TRANSITION_OFFSET = CORNER_POST_OFFSET - 180.mm
+
+    # 안전난간 도장 색상 (RGB 255,204,0 / 노랑)
+    RAIL_PAINT_COLOR = [255, 204, 0].freeze
+    RAIL_MATERIAL_NAME = 'PLANTEC_안전난간_YELLOW'.freeze
+
+    TOP_END_ELBOW_RADIUS = 60.mm
+    TOP_RAIL_END_TRIM    = 58.mm
+    SLOPE_END_ELBOW_ANGLE = 75.degrees
+    NORMAL_END_ELBOW_ANGLE = 90.degrees
+
+    CIRCLE_SEGMENTS = 12
+    ELBOW_SEGMENTS  = 8
+
+    # 선 진행 방향 기준 앞/뒤 방향
+    # 핸드레일 생성 창의 '방향 반전' 체크박스로 매 생성 시 결정한다.
+    # 체크 해제 = +1, 체크 = -1
+    DEFAULT_FRONT_SIDE_SIGN = 1
+
+    def front_side_sign
+      @front_side_sign ||= DEFAULT_FRONT_SIDE_SIGN
+    end
+
+    TOLERANCE = 0.5.mm
+
+    # =========================================================
+    # 고정 사다리 (FIXED LADDER) 치수
+    # 도면 CODE NO. S02_1 기준
+    #
+    # 높이 조절 가능: 전체 높이(mm)를 입력하면 디딤대(RUNG) 개수,
+    # 등받이울(CAGE) 설치 여부, 브라켓 개수가 모두 자동으로
+    # 다시 계산된다.
+    #
+    # Note 1. 고정사다리의 기울기는 90°이하로 함 (본 도구는 수직 90°로 생성)
+    # Note 2. 사다리 기둥의 높이가 7m 이상일 경우, 높이가 2.5m 되는
+    #         지점부터 등받이울을 설치한다.
+    # =========================================================
+
+    LADDER_GROUP_NAME = 'FINAL_FIXED_LADDER'.freeze
+
+    LADDER_RUNG_DIAMETER = 19.mm   # RB-ø19 (디딤대, 환봉)
+    LADDER_RUNG_SPACING  = 300.mm  # RB-ø19 @300
+
+    LADDER_WIDTH          = 400.mm # 양 레일 중심간 거리
+    LADDER_RAIL_WIDTH      = 50.mm  # FB-50x6 (레일, 평철)
+    LADDER_RAIL_THICKNESS  = 6.mm
+
+    # 등받이울(안전 케이지) 설치 기준
+    LADDER_CAGE_TRIGGER_HEIGHT = 7000.mm # 전체 높이 7m 이상이면 설치
+    LADDER_CAGE_START_HEIGHT   = 2500.mm # 높이 2.5m 지점부터 시작
+    LADDER_CAGE_TOP_CLEARANCE  = 900.mm  # 최상단 손잡이 루프 구간은 제외
+
+    LADDER_CAGE_WIDTH            = 600.mm # 등받이울 폭 (RB-ø16 D형 후프)
+    LADDER_CAGE_HOOP_DIAMETER    = 16.mm   # RB-ø16
+    LADDER_CAGE_HOOP_SPACING     = 500.mm  # RB-ø16 @500
+    LADDER_CAGE_STANCHION_DIAMETER = 19.mm # RB-ø19 (세로 보강대)
+    LADDER_CAGE_STANCHION_SPACING  = 300.mm # RB-ø19 @300 (후프 둘레 간격)
+
+    LADDER_BRACKET_SPACING      = 2000.mm # 사다리 구간 BRACKET @ 2000
+    LADDER_CAGE_BRACKET_SPACING = 1500.mm # 등받이울 구간 BRACKET @ 1500
+    LADDER_BRACKET_WIDTH        = 50.mm   # L-50x50x6t
+    LADDER_BRACKET_THICKNESS    = 6.mm
+    LADDER_BRACKET_PROJECTION   = 100.mm  # 벽 → 레일/후프 방향 투영 길이(개략)
+
+    LADDER_BASE_PLATE_SIZE      = 300.mm  # 하부 고정 PL (개략)
+    LADDER_BASE_PLATE_THICKNESS = 6.mm
+
+    LADDER_TOP_LOOP_HEIGHT      = 900.mm  # 최상단 손잡이 루프 돌출 높이
+    LADDER_TOP_LOOP_BAR_DIAMETER = 25.mm  # 손잡이 루프 환봉 지름(개략)
+
+    # =========================================================
+    # 전체 높이에 따른 중앙 난간대 자동 계산
+    #
+    # 1,200mm 미만 : 중앙 난간대 1개 (정중앙)
+    # 1,200mm 이상 : 기본 2개 (등간격)
+    # 난간대 사이 수직 간격이 600mm 이상이면 중앙 난간대를
+    # 추가하여 모든 간격이 600mm 미만이 되도록 한다.
+    #
+    # 사용자가 핸드레일 생성 창에서 갯수를 직접 입력하면
+    # 그 값을 우선 사용한다.
+    # =========================================================
+
+    def auto_intermediate_rail_count(overall_height)
+      height_mm = overall_height.to_mm
+
+      if height_mm < 1200.0
+        1
+      else
+        [2, (height_mm / 600.0).floor].max
+      end
+    end
+
+    def intermediate_rail_heights(overall_height, rail_count = nil)
+      rail_count ||= auto_intermediate_rail_count(overall_height)
+      rail_count = [rail_count, 0].max
+
+      return [] if rail_count.zero?
+
+      gap = overall_height / (rail_count + 1).to_f
+
+      (1..rail_count).map do |index|
+        gap * index
+      end
+    end
+
+       # =========================================================
+    # 물량 산출 설정
+    # =========================================================
+
+    SPPB_DENSITY = 7.85e-6 # kg/mm^3 (carbon steel / SPP(B) basis)
+    BOM_DICTIONARY = 'HyeRyeonRailingBOM'.freeze
+
+    PIPE_42_OD = 42.7
+    PIPE_42_T  = 3.5
+    PIPE_19_OD = 19.0
+    # Ø19는 환봉(SOLID BAR)으로 계산
+    PIPE_19_T  = nil
+
+    TOE_BOARD_WIDTH_MM = 100.0
+    TOE_BOARD_T_MM     = 6.0
+
+    # 규격별 엘보 예상 무게 (kg / EA)
+    ELBOW_WEIGHT_42_90 = 0.40
+    ELBOW_WEIGHT_42_45 = 0.20
+    ELBOW_WEIGHT_19_90 = 0.05
+    ELBOW_WEIGHT_19_45 = 0.03
+
+    def reset_quantity_data
+      @quantity_data = {
+        'PIPE_42' => 0.0,
+        'PIPE_19' => 0.0,
+        'TOE_BOARD' => 0.0,
+        'ELBOW_42_90' => 0,
+        'ELBOW_42_45' => 0,
+        'ELBOW_19_90' => 0,
+        'ELBOW_19_45' => 0
+      }
+    end
+
+    def add_pipe_quantity(diameter, length)
+      return unless @quantity_data
+      return if length.nil? || length <= 0
+
+      d_mm = diameter.to_mm
+      key = if (d_mm - PIPE_42_OD).abs < 0.2
+              'PIPE_42'
+            elsif (d_mm - PIPE_19_OD).abs < 0.2
+              'PIPE_19'
+            end
+      return unless key
+
+      @quantity_data[key] += length.to_mm
+    end
+
+    def add_elbow_quantity(diameter, angle_degrees)
+      return unless @quantity_data
+
+      d_mm = diameter.to_mm
+      diameter_key =
+        if (d_mm - PIPE_42_OD).abs < 0.2
+          '42'
+        elsif (d_mm - PIPE_19_OD).abs < 0.2
+          '19'
+        end
+
+      return unless diameter_key
+
+      angle_key =
+        if (angle_degrees - 90.0).abs < 1.0
+          '90'
+        elsif (angle_degrees - 45.0).abs < 1.0
+          '45'
+        end
+
+      return unless angle_key
+
+      @quantity_data["ELBOW_#{diameter_key}_#{angle_key}"] += 1
+    end
+
+    def add_toe_board_quantity(length)
+      return unless @quantity_data
+      return if length.nil? || length <= 0
+
+      @quantity_data['TOE_BOARD'] += length.to_mm
+    end
+
+    def store_quantity_data(group)
+      return unless @quantity_data
+
+      @quantity_data.each do |key, value|
+        group.set_attribute(BOM_DICTIONARY, key, value)
+      end
+      group.set_attribute(BOM_DICTIONARY, 'VERSION', 6)
+    end
+
+    def pipe_weight_kg(length_mm, od_mm, thickness_mm)
+      id_mm = od_mm - (2.0 * thickness_mm)
+      area_mm2 = Math::PI * (od_mm**2 - id_mm**2) / 4.0
+      area_mm2 * length_mm * SPPB_DENSITY
+    end
+
+    # 환봉(SOLID ROUND BAR) 중량 계산
+    def round_bar_weight_kg(length_mm, diameter_mm)
+      area_mm2 = Math::PI * diameter_mm**2 / 4.0
+      area_mm2 * length_mm * SPPB_DENSITY
+    end
+
+    def pipe_paint_area_m2(length_mm, od_mm)
+      Math::PI * od_mm * length_mm / 1_000_000.0
+    end
+
+    def plate_weight_kg(length_mm, width_mm, thickness_mm)
+      length_mm * width_mm * thickness_mm * SPPB_DENSITY
+    end
+
+    def plate_paint_area_m2(length_mm, width_mm, thickness_mm)
+      # 판재의 앞/뒤면 + 상/하면 + 양 끝단 전체 외표면적
+      area_mm2 =
+        2.0 * length_mm * width_mm +
+        2.0 * length_mm * thickness_mm +
+        2.0 * width_mm * thickness_mm
+      area_mm2 / 1_000_000.0
+    end
+
+    def purchase_count_6m(length_mm)
+      (length_mm / 6000.0).ceil
+    end
+
+    def format_number(value, digits = 2)
+      format("%.#{digits}f", value)
+    end
+
+    def selected_railing_groups
+      Sketchup.active_model.selection.grep(Sketchup::Group).select do |group|
+        group.name == 'FINAL_SAFETY_RAILING' ||
+          !group.get_attribute(BOM_DICTIONARY, 'VERSION').nil?
+      end
+    end
+
+    # 선택된 난간 그룹들의 물량을 합산한다.
+    # 반환값: [groups, totals, missing] / 선택된 난간이 없으면 nil
+    def gather_quantity_totals
+      groups = selected_railing_groups
+
+      return nil if groups.empty?
+
+      totals = {
+        'PIPE_42' => 0.0,
+        'PIPE_19' => 0.0,
+        'TOE_BOARD' => 0.0,
+        'ELBOW_42_90' => 0,
+        'ELBOW_42_45' => 0,
+        'ELBOW_19_90' => 0,
+        'ELBOW_19_45' => 0
+      }
+
+      missing = []
+
+      groups.each do |group|
+        if group.get_attribute(BOM_DICTIONARY, 'VERSION').nil?
+          missing << group
+          next
+        end
+
+        totals.each_key do |key|
+          totals[key] += group.get_attribute(BOM_DICTIONARY, key, 0.0).to_f
+        end
+      end
+
+      [groups, totals, missing]
+    end
+
+    # 물량표에 표시할 행 데이터를 만든다.
+    # 파이프/판재 행은 length_m·weight_kg·area_m2·count_6m을 사용하고
+    # 엘보 행은 qty(EA)와 규격별 단위중량으로 계산한 weight_kg를 사용한다
+    # (length_m·area_m2·count_6m은 nil → 표에서 '-' 로 표시).
+    def build_quantity_rows(totals)
+      pipe42_len = totals['PIPE_42']
+      pipe19_len = totals['PIPE_19']
+      toe_len    = totals['TOE_BOARD']
+
+      elbow_42_90_qty = totals['ELBOW_42_90'].to_i
+      elbow_42_45_qty = totals['ELBOW_42_45'].to_i
+      elbow_19_90_qty = totals['ELBOW_19_90'].to_i
+      elbow_19_45_qty = totals['ELBOW_19_45'].to_i
+
+      [
+        {
+          name: '상부난간 + 기둥',
+          spec: 'SPP(B) PIPE 42.7×3.5t (32A)',
+          length_m: pipe42_len / 1000.0,
+          weight_kg: pipe_weight_kg(pipe42_len, PIPE_42_OD, PIPE_42_T),
+          area_m2: pipe_paint_area_m2(pipe42_len, PIPE_42_OD),
+          count_6m: purchase_count_6m(pipe42_len),
+          qty: nil
+        },
+        {
+          name: '중간 + 하부난간',
+          spec: 'Ø19 Carbon Steel ROUND BAR',
+          length_m: pipe19_len / 1000.0,
+          weight_kg: round_bar_weight_kg(pipe19_len, PIPE_19_OD),
+          area_m2: pipe_paint_area_m2(pipe19_len, PIPE_19_OD),
+          count_6m: purchase_count_6m(pipe19_len),
+          qty: nil
+        },
+        {
+          name: '발끝막이판',
+          spec: 'Carbon Steel PL 100×6t',
+          length_m: toe_len / 1000.0,
+          weight_kg: plate_weight_kg(toe_len, TOE_BOARD_WIDTH_MM, TOE_BOARD_T_MM),
+          area_m2: plate_paint_area_m2(toe_len, TOE_BOARD_WIDTH_MM, TOE_BOARD_T_MM),
+          count_6m: purchase_count_6m(toe_len),
+          qty: nil
+        },
+        {
+          name: '엘보 90°',
+          spec: 'Ø42.7 SPP(B) 32A',
+          length_m: nil,
+          weight_kg: elbow_42_90_qty * ELBOW_WEIGHT_42_90,
+          area_m2: nil, count_6m: nil,
+          qty: elbow_42_90_qty
+        },
+        {
+          name: '엘보 45°',
+          spec: 'Ø42.7 SPP(B) 32A',
+          length_m: nil,
+          weight_kg: elbow_42_45_qty * ELBOW_WEIGHT_42_45,
+          area_m2: nil, count_6m: nil,
+          qty: elbow_42_45_qty
+        },
+        {
+          name: '엘보 90°',
+          spec: 'Ø19',
+          length_m: nil,
+          weight_kg: elbow_19_90_qty * ELBOW_WEIGHT_19_90,
+          area_m2: nil, count_6m: nil,
+          qty: elbow_19_90_qty
+        },
+        {
+          name: '엘보 45°',
+          spec: 'Ø19',
+          length_m: nil,
+          weight_kg: elbow_19_45_qty * ELBOW_WEIGHT_19_45,
+          area_m2: nil, count_6m: nil,
+          qty: elbow_19_45_qty
+        }
+      ]
+    end
+
+    def export_quantity_csv
+      result = gather_quantity_totals
+
+      if result.nil?
+        UI.messagebox('물량을 산출할 FINAL_SAFETY_RAILING 그룹을 선택해 주세요.')
+        return
+      end
+
+      groups, totals, missing = result
+
+      if groups.length == missing.length
+        UI.messagebox('선택한 난간에 물량 데이터가 없습니다. 새 버전으로 생성한 난간을 선택해 주세요.')
+        return
+      end
+
+      rows = build_quantity_rows(totals)
+      total_length = rows.sum { |row| row[:length_m] || 0 }
+      total_weight = rows.sum { |row| row[:weight_kg] || 0 }
+      total_area   = rows.sum { |row| row[:area_m2] || 0 }
+      total_qty    = rows.sum { |row| row[:qty] || 0 }
+
+      default_name = "안전난간_물량산출_#{Time.now.strftime('%Y%m%d_%H%M')}.csv"
+      path = UI.savepanel('안전난간 물량표 저장', nil, default_name)
+      return unless path
+      path += '.csv' unless File.extname(path).downcase == '.csv'
+
+      # Excel에서 한글을 안정적으로 인식하도록 UTF-8 BOM을 사용한다.
+      File.open(path, 'wb') do |file|
+        file.write("\xEF\xBB\xBF")
+        csv = CSV.new(file, col_sep: ',', row_sep: "\r\n")
+        csv << ['안전난간 물량 산출표']
+        csv << ['선택 난간 수', groups.length - missing.length]
+        csv << ['재질', 'SPP(B) / Carbon Steel']
+        csv << []
+        csv << ['구분', '규격', '길이 (m)', '무게 (kg)', '표면적 (m²)', '6m 구매본수', '수량 (EA)']
+
+        rows.each do |row|
+          csv << [
+            row[:name], row[:spec],
+            row[:length_m] ? format_number(row[:length_m], 3) : '-',
+            row[:weight_kg] ? format_number(row[:weight_kg], 2) : '-',
+            row[:area_m2] ? format_number(row[:area_m2], 3) : '-',
+            row[:count_6m] || '-',
+            row[:qty].nil? ? '-' : row[:qty]
+          ]
+        end
+
+        csv << []
+        csv << [
+          '합계', '',
+          format_number(total_length, 3),
+          format_number(total_weight, 2),
+          format_number(total_area, 3),
+          '-',
+          total_qty
+        ]
+        csv << []
+        csv << ['비고', '6m 구매본수는 총길이÷6m 올림값이며 절단 최적화 및 로스는 반영하지 않음']
+        csv.close
+      end
+
+      if missing.any?
+        UI.messagebox("CSV 저장 완료. 단, 선택한 난간 중 #{missing.length}개는 물량 데이터가 없어 제외되었습니다.\n\n#{path}")
+      else
+        UI.messagebox("CSV 저장 완료!\nExcel에서 바로 열 수 있습니다.\n\n#{path}")
+      end
+    rescue StandardError => error
+      UI.messagebox("물량표 저장 중 오류가 발생했습니다.\n\n#{error.message}")
+      puts error.full_message
+    end
+
+    # =========================================================
+    # 기본 유틸리티
+    # =========================================================
+
+    def point_key(point)
+      [
+        point.x.to_f.round(5),
+        point.y.to_f.round(5),
+        point.z.to_f.round(5)
+      ]
+    end
+
+    def move_point(point, vector, distance)
+      moved_vector = vector.clone
+
+      return point if moved_vector.length < TOLERANCE
+
+      moved_vector.length = distance
+      point.offset(moved_vector)
+    end
+
+    def unit_vector(from_point, to_point)
+      vector = to_point - from_point
+
+      return nil if vector.length < TOLERANCE
+
+      vector.normalize!
+      vector
+    end
+
+    def front_vector(segment_direction)
+      horizontal = Geom::Vector3d.new(
+        segment_direction.x,
+        segment_direction.y,
+        0
+      )
+
+      return nil if horizontal.length < TOLERANCE
+
+      horizontal.normalize!
+
+      front = Z_AXIS.cross(horizontal)
+      front.reverse! if front_side_sign < 0
+      front.normalize!
+
+      front
+    end
+
+    def offset_point_front(point, segment_direction, distance)
+      front = front_vector(segment_direction)
+
+      return point unless front
+
+      move_point(
+        point,
+        front,
+        distance
+      )
+    end
+
+    # =========================================================
+    # 원형 파이프 및 기둥 생성
+    # =========================================================
+
+    def create_pipe(entities, start_point, vector, diameter)
+      return if vector.length < TOLERANCE
+
+      circle = entities.add_circle(
+        start_point,
+        vector,
+        diameter / 2.0,
+        CIRCLE_SEGMENTS
+      )
+
+      face = entities.add_face(circle)
+
+      return unless face
+
+      face.reverse! if face.normal.dot(vector) < 0
+      face.pushpull(vector.length)
+      add_pipe_quantity(diameter, vector.length)
+    end
+
+    def create_post(entities, point, height)
+      create_pipe(
+        entities,
+        point,
+        Geom::Vector3d.new(
+          0,
+          0,
+          height
+        ),
+        POST_DIAMETER
+      )
+    end
+
+    # =========================================================
+    # 선택한 선들을 하나의 경로로 정렬
+    #
+    # 끝점(degree 1 정점)이 2개면 열린 경로,
+    # 끝점이 0개면 닫힌 경로(Closed Path / Loop)로 인식한다.
+    #
+    # 반환값: [ordered_edges, ordered_vertices, closed]
+    # 닫힌 경로일 경우 ordered_vertices는 시작 정점으로
+    # 되돌아와 끝나므로 (path_points.first == path_points.last)
+    # 마지막 구간과 첫 구간이 자연스럽게 하나의 코너로 처리된다.
+    # =========================================================
+
+    def build_vertex_edges(edges)
+      vertex_edges = Hash.new do |hash, vertex|
+        hash[vertex] = []
+      end
+
+      edges.each do |edge|
+        vertex_edges[edge.start] << edge
+        vertex_edges[edge.end] << edge
+      end
+
+      vertex_edges
+    end
+
+    def ordered_path(edges)
+      vertex_edges = build_vertex_edges(edges)
+
+      if vertex_edges.values.any? { |connected| connected.length > 2 }
+        raise(
+          '분기된 경로는 지원하지 않습니다. ' \
+          '하나의 연속 경로(열린 경로 또는 닫힌 루프)만 선택해 주세요.'
+        )
+      end
+
+      endpoints = vertex_edges.select do |_vertex, connected|
+        connected.length == 1
+      end.keys
+
+      if endpoints.length == 2
+        ordered_edges, ordered_vertices = ordered_open_path(
+          vertex_edges,
+          edges,
+          endpoints
+        )
+
+        return [ordered_edges, ordered_vertices, false]
+      end
+
+      unless endpoints.empty?
+        raise(
+          '끊어지거나 여러 갈래로 나뉜 경로는 지원하지 않습니다. ' \
+          '시작점과 끝점이 있는 하나의 열린 경로이거나, ' \
+          '하나의 닫힌 루프를 선택해 주세요.'
+        )
+      end
+
+      ordered_edges, ordered_vertices = ordered_closed_path(
+        vertex_edges,
+        edges
+      )
+
+      [ordered_edges, ordered_vertices, true]
+    end
+
+    # 끝점이 2개인 열린 경로(Open Path)를 순서대로 정렬한다.
+    def ordered_open_path(vertex_edges, edges, endpoints)
+      start_vertex = endpoints.first
+      current_vertex = start_vertex
+      previous_edge = nil
+
+      ordered_edges = []
+      ordered_vertices = [start_vertex]
+
+      loop do
+        candidates = vertex_edges[current_vertex].reject do |edge|
+          edge == previous_edge
+        end
+
+        break if candidates.empty?
+
+        edge = candidates.first
+        ordered_edges << edge
+
+        next_vertex =
+          if edge.start == current_vertex
+            edge.end
+          else
+            edge.start
+          end
+
+        ordered_vertices << next_vertex
+
+        previous_edge = edge
+        current_vertex = next_vertex
+      end
+
+      unless ordered_edges.length == edges.length
+        raise '선이 서로 완전히 연결되어 있지 않습니다.'
+      end
+
+      [ordered_edges, ordered_vertices]
+    end
+
+    # 끝점이 없는 닫힌 경로(Closed Path / Loop)를 순서대로 정렬한다.
+    # 임의의 정점에서 출발해 한쪽 방향으로만 순환하며,
+    # 다시 출발 정점으로 돌아오면 종료한다.
+    def ordered_closed_path(vertex_edges, edges)
+      start_vertex = vertex_edges.keys.first
+      first_edge = vertex_edges[start_vertex].first
+
+      ordered_edges = [first_edge]
+      ordered_vertices = [start_vertex]
+
+      current_vertex =
+        if first_edge.start == start_vertex
+          first_edge.end
+        else
+          first_edge.start
+        end
+
+      ordered_vertices << current_vertex
+      previous_edge = first_edge
+
+      until current_vertex == start_vertex
+        candidates = vertex_edges[current_vertex].reject do |edge|
+          edge == previous_edge
+        end
+
+        raise '선이 서로 완전히 연결되어 있지 않습니다.' if candidates.empty?
+
+        edge = candidates.first
+        ordered_edges << edge
+
+        next_vertex =
+          if edge.start == current_vertex
+            edge.end
+          else
+            edge.start
+          end
+
+        ordered_vertices << next_vertex
+
+        previous_edge = edge
+        current_vertex = next_vertex
+      end
+
+      unless ordered_edges.length == edges.length
+        raise '선이 서로 완전히 연결되어 있지 않습니다.'
+      end
+
+      [ordered_edges, ordered_vertices]
+    end
+
+    # =========================================================
+    # 코너와 엘보 계산
+    # =========================================================
+
+    def corner_data(previous_point, corner_point, next_point)
+      incoming = unit_vector(
+        corner_point,
+        previous_point
+      )
+
+      outgoing = unit_vector(
+        corner_point,
+        next_point
+      )
+
+      return nil unless incoming && outgoing
+
+      angle = incoming.angle_between(outgoing)
+
+      return nil if angle < 1.degrees
+      return nil if angle > 179.degrees
+
+      {
+        incoming: incoming,
+        outgoing: outgoing,
+        angle: angle
+      }
+    end
+
+    def fillet_geometry(
+      previous_point,
+      corner_point,
+      next_point,
+      radius
+    )
+      data = corner_data(
+        previous_point,
+        corner_point,
+        next_point
+      )
+
+      return nil unless data
+
+      incoming = data[:incoming]
+      outgoing = data[:outgoing]
+      angle = data[:angle]
+
+      tangent_distance =
+        radius / Math.tan(angle / 2.0)
+
+      maximum_trim = [
+        previous_point.distance(corner_point) * 0.45,
+        next_point.distance(corner_point) * 0.45
+      ].min
+
+      tangent_distance = [
+        tangent_distance,
+        maximum_trim
+      ].min
+
+      tangent1 = move_point(
+        corner_point,
+        incoming,
+        tangent_distance
+      )
+
+      tangent2 = move_point(
+        corner_point,
+        outgoing,
+        tangent_distance
+      )
+
+      bisector = incoming + outgoing
+
+      return nil if bisector.length < TOLERANCE
+
+      bisector.normalize!
+
+      center_distance =
+        radius / Math.sin(angle / 2.0)
+
+      center = move_point(
+        corner_point,
+        bisector,
+        center_distance
+      )
+
+      {
+        tangent1: tangent1,
+        tangent2: tangent2,
+        center: center,
+        angle: angle
+      }
+    end
+
+    def create_arc_pipe(
+      entities,
+      center,
+      start_point,
+      end_point,
+      normal,
+      diameter
+    )
+      radius_vector1 = start_point - center
+      radius_vector2 = end_point - center
+
+      return if radius_vector1.length < TOLERANCE
+      return if radius_vector2.length < TOLERANCE
+
+      sweep_angle = radius_vector1.angle_between(
+        radius_vector2
+      )
+
+      return if sweep_angle < 0.5.degrees
+
+      arc_normal = normal.clone
+      arc_normal.normalize!
+
+      cross = radius_vector1.cross(radius_vector2)
+
+      arc_normal.reverse! if cross.dot(arc_normal) < 0
+
+      arc_edges = entities.add_arc(
+        center,
+        radius_vector1,
+        arc_normal,
+        radius_vector1.length,
+        0.degrees,
+        sweep_angle,
+        ELBOW_SEGMENTS
+      )
+
+      return if arc_edges.empty?
+
+      path_start = arc_edges.first.start.position
+
+      tangent =
+        arc_edges.first.end.position -
+        path_start
+
+      return if tangent.length < TOLERANCE
+
+      profile = entities.add_circle(
+        path_start,
+        tangent,
+        diameter / 2.0,
+        CIRCLE_SEGMENTS
+      )
+
+      face = entities.add_face(profile)
+
+      return unless face
+
+      face.reverse! if face.normal.dot(tangent) < 0
+      face.followme(arc_edges)
+      add_pipe_quantity(diameter, radius_vector1.length * sweep_angle)
+    end
+
+    # =========================================================
+    # 상부 난간 양 끝 수직 90도 엘보
+    #
+    # 닫힌 경로(Closed Path)는 시작/끝이 없으므로 호출하지 않는다.
+    # =========================================================
+
+def create_vertical_end_elbow(
+  entities,
+  post_point,
+  path_direction,
+  is_start,
+  top_rail_height
+)
+  direction = path_direction.clone
+
+  return if direction.length < TOLERANCE
+
+  direction.normalize!
+
+  # 시작점은 경로 진행 방향,
+  # 끝점은 경로 진행 방향 반대쪽
+  elbow_direction = direction.clone
+  elbow_direction.reverse! unless is_start
+
+  horizontal_length = Math.sqrt(
+    direction.x**2 +
+    direction.y**2
+  )
+
+  # Z값이 변하면 경사구간으로 판단
+  is_sloped =
+    horizontal_length > TOLERANCE &&
+    direction.z.abs > TOLERANCE
+
+  # 경사구간은 45도 엘보
+  # 수평구간은 90도 엘보
+  elbow_angle =
+    if is_sloped
+      45.degrees
+    else
+      90.degrees
+    end
+
+  # 경사구간은 롱 엘보 반지름 150mm
+  # 수평구간은 기존 반지름 사용
+  elbow_radius =
+    if is_sloped
+      120.mm
+    else
+      TOP_END_ELBOW_RADIUS
+    end
+
+  # 경사 엘보만 기존보다 Z축으로 50mm 위에 생성
+  elbow_z_offset =
+    if is_sloped
+      60.mm
+    else
+      0.mm
+    end
+
+  horizontal_direction = Geom::Vector3d.new(
+    elbow_direction.x,
+    elbow_direction.y,
+    0
+  )
+
+  return if horizontal_direction.length < TOLERANCE
+
+  horizontal_direction.normalize!
+
+  # XY평면 기준으로 원호 방향 반전
+  plane_normal =
+    Z_AXIS.cross(horizontal_direction)
+
+  return if plane_normal.length < TOLERANCE
+
+  plane_normal.normalize!
+
+  vertical_start = Geom::Point3d.new(
+    post_point.x,
+    post_point.y,
+    post_point.z +
+      top_rail_height -
+      elbow_radius +
+      elbow_z_offset
+  )
+
+  center = move_point(
+    vertical_start,
+    horizontal_direction,
+    elbow_radius
+  )
+
+  start_radius_vector =
+    vertical_start - center
+
+  arc_edges = entities.add_arc(
+    center,
+    start_radius_vector,
+    plane_normal,
+    elbow_radius,
+    0.degrees,
+    elbow_angle,
+    ELBOW_SEGMENTS
+  )
+
+  return if arc_edges.nil?
+  return if arc_edges.empty?
+
+  path_start =
+    arc_edges.first.start.position
+
+  tangent =
+    arc_edges.first.end.position -
+    path_start
+
+  return if tangent.length < TOLERANCE
+
+  profile = entities.add_circle(
+    path_start,
+    tangent,
+    TOP_RAIL_DIAMETER / 2.0,
+    CIRCLE_SEGMENTS
+  )
+
+  face = entities.add_face(profile)
+
+  return unless face
+
+  face.reverse! if face.normal.dot(tangent) < 0
+  face.followme(arc_edges)
+  add_pipe_quantity(TOP_RAIL_DIAMETER, elbow_radius * elbow_angle)
+  add_elbow_quantity(TOP_RAIL_DIAMETER, elbow_angle * 180.0 / Math::PI)
+end
+
+    # =========================================================
+    # 연속 가로난간 생성
+    #
+    # 하부·중간 난간:
+    # 기준선 앞쪽 20mm
+    #
+    # 상부 난간:
+    # 기준선 위에 생성
+    # 열린 경로는 전체 시작·끝에서 58mm 단축
+    # 닫힌 경로는 시작·끝이 없으므로 단축하지 않고
+    # 마지막 구간과 첫 구간을 코너로 연결한다.
+    # =========================================================
+
+    def create_continuous_rail(
+      entities,
+      path_points,
+      height,
+      diameter,
+      front_offset,
+      end_trim = 0.mm,
+      closed = false
+    )
+      segment_points = []
+
+      (0...(path_points.length - 1)).each do |index|
+        point1 = path_points[index]
+        point2 = path_points[index + 1]
+
+        direction = unit_vector(
+          point1,
+          point2
+        )
+
+        next unless direction
+
+        if front_offset.zero?
+          segment_points << [
+            point1.offset(Z_AXIS, height),
+            point2.offset(Z_AXIS, height)
+          ]
+        else
+          offset1 = offset_point_front(
+            point1,
+            direction,
+            front_offset
+          )
+
+          offset2 = offset_point_front(
+            point2,
+            direction,
+            front_offset
+          )
+
+          segment_points << [
+            offset1.offset(Z_AXIS, height),
+            offset2.offset(Z_AXIS, height)
+          ]
+        end
+      end
+
+# 전체 경로 시작·끝에서만 난간을 줄인다. (닫힌 경로는 생략)
+# 수평 끝단은 기존 58mm 단축.
+# 경사 끝단은 20mm 덜 단축하여 난간을 20mm 연장한다.
+if end_trim > 0 && !closed && !segment_points.empty?
+  first_segment = segment_points.first
+
+  first_direction = unit_vector(
+    first_segment[0],
+    first_segment[1]
+  )
+
+  if first_direction
+    start_is_sloped =
+      first_direction.z.abs > TOLERANCE
+
+    start_trim =
+      if start_is_sloped
+        [end_trim - 20.mm, 0.mm].max
+      else
+        end_trim
+      end
+
+    if first_segment[0].distance(first_segment[1]) > start_trim
+      first_segment[0] = move_point(
+        first_segment[0],
+        first_direction,
+        start_trim
+      )
+    end
+  end
+
+  last_segment = segment_points.last
+
+  last_direction = unit_vector(
+    last_segment[0],
+    last_segment[1]
+  )
+
+  if last_direction
+    end_is_sloped =
+      last_direction.z.abs > TOLERANCE
+
+    final_end_trim =
+      if end_is_sloped
+        [end_trim - 20.mm, 0.mm].max
+      else
+        end_trim
+      end
+
+    if last_segment[0].distance(last_segment[1]) > final_end_trim
+      reverse_direction =
+        last_direction.clone
+
+      reverse_direction.reverse!
+
+      last_segment[1] = move_point(
+        last_segment[1],
+        reverse_direction,
+        final_end_trim
+      )
+    end
+  end
+end
+
+      trims = {}
+      elbows = []
+
+      # 내부 코너: (index-1, index) 쌍마다 처리.
+      # 닫힌 경로는 마지막 구간과 첫 구간(segment_points.length-1, 0)도
+      # 하나의 코너로 추가해 루프를 자연스럽게 연결한다.
+      joints = (1...segment_points.length).map do |index|
+        [index - 1, index]
+      end
+
+      if closed && segment_points.length > 1
+        joints << [segment_points.length - 1, 0]
+      end
+
+      joints.each do |previous_index, next_index|
+        previous_segment =
+          segment_points[previous_index]
+
+        next_segment =
+          segment_points[next_index]
+
+        previous_start =
+          previous_segment[0]
+
+        previous_end =
+          previous_segment[1]
+
+        next_start =
+          next_segment[0]
+
+        next_end =
+          next_segment[1]
+
+        # ---------------------------------------------------------
+        # 두 구간이 사실상 같은 직선(수평선 두 개가 이어진 경우 등)이면
+        # Geom.intersect_line_line은 두 직선이 완전히 평행하지 않는 한
+        # 아주 멀리 떨어진 엉뚱한 교차점을 반환할 수 있다. 그 교차점을
+        # 코너로 사용하면 각도 계산이 잘못되어 코너 필렛이 깨지고,
+        # 결과적으로 그 구간의 난간이 생성되지 않는 것처럼 보인다.
+        #
+        # 두 구간 자체의 진행방향 각도가 0(같은 방향)에 가까우면
+        # 같은 선으로 보고 코너 처리를 생략, 원래 구간 그대로 이어붙인다.
+        # ---------------------------------------------------------
+        previous_direction =
+          unit_vector(previous_start, previous_end)
+
+        next_direction =
+          unit_vector(next_start, next_end)
+
+        if previous_direction &&
+           next_direction &&
+           previous_direction.angle_between(next_direction) < 1.degrees
+
+          next
+        end
+
+        intersection = Geom.intersect_line_line(
+          [
+            previous_start,
+            previous_end - previous_start
+          ],
+          [
+            next_start,
+            next_end - next_start
+          ]
+        )
+
+        corner =
+          intersection ||
+          Geom.linear_combination(
+            0.5,
+            previous_end,
+            0.5,
+            next_start
+          )
+
+        elbow_radius = [
+          diameter * 1.5,
+          30.mm
+        ].max
+
+        geometry = fillet_geometry(
+          previous_start,
+          corner,
+          next_end,
+          elbow_radius
+        )
+
+        next unless geometry
+
+        # ---------------------------------------------------------
+        # BOM: 상부난간 내부 꺾임부의 실제 방향전환각으로 ELBOW 수량 산출
+        #
+        # fillet_geometry의 angle은 코너에서 '이전점 방향'과 '다음점 방향'의
+        # 끼인각이므로 실제 배관 진행 방향의 꺾임각(deflection)은
+        #   180° - angle
+        # 이다.
+        # 예) 직각 코너: angle=90°  -> deflection=90°  -> 90° ELBOW
+        #     수평↔45°경사: angle=135° -> deflection=45° -> 45° ELBOW
+        # ---------------------------------------------------------
+        corner_angle_deg = geometry[:angle] * 180.0 / Math::PI
+        deflection_deg = 180.0 - corner_angle_deg
+
+        # SketchUp 모델링 오차를 감안해 ±3° 범위에서 표준 엘보로 분류한다.
+        # Ø42.7과 Ø19를 지름별로 따로 집계한다.
+        if (deflection_deg - 90.0).abs <= 3.0
+          add_elbow_quantity(diameter, 90.0)
+        elsif (deflection_deg - 45.0).abs <= 3.0
+          add_elbow_quantity(diameter, 45.0)
+        end
+
+        trims[
+          [previous_index, :end]
+        ] = geometry[:tangent1]
+
+        trims[
+          [next_index, :start]
+        ] = geometry[:tangent2]
+
+        plane_normal = (
+          geometry[:tangent1] -
+          geometry[:center]
+        ).cross(
+          geometry[:tangent2] -
+          geometry[:center]
+        )
+
+        next if plane_normal.length < TOLERANCE
+
+        elbows << {
+          center: geometry[:center],
+          start: geometry[:tangent1],
+          end: geometry[:tangent2],
+          normal: plane_normal
+        }
+      end
+
+      segment_points.each_with_index do |segment, index|
+        start_point =
+          trims[[index, :start]] ||
+          segment[0]
+
+        end_point =
+          trims[[index, :end]] ||
+          segment[1]
+
+        create_pipe(
+          entities,
+          start_point,
+          end_point - start_point,
+          diameter
+        )
+      end
+
+      elbows.each do |elbow|
+        create_arc_pipe(
+          entities,
+          elbow[:center],
+          elbow[:start],
+          elbow[:end],
+          elbow[:normal],
+          diameter
+        )
+      end
+    end
+
+    # =========================================================
+    # 기둥 배치
+    #
+    # 모서리 양쪽으로 250mm 이격
+    # 일반 구간은 최대 1100mm 간격
+    # 코너 사이 구간이 POST_OMIT_LIMIT(300mm) 이하로 아주 짧으면
+    # 기둥을 아예 설치하지 않는다.
+    # 코너 사이 구간이 SHORT_CORNER_LIMIT(500mm) 이하로 짧으면
+    # 기둥 2개 대신 구간 정중앙에 1개만 세운다.
+    #
+    # 위 조건들을 벗어난 일반 구간이라도, 일정 간격으로 기둥을
+    # 배치하다 보면 마지막 중간 기둥이 모서리(코너/끝단) 기둥과
+    # SHORT_CORNER_LIMIT(500mm) 이하로 가깝게 남는 경우가 있다.
+    # 이때는 모서리에 더 가까운 그 마지막 기둥을 제거하고, 남은
+    # 구간 정중앙에 기둥을 재배치하여 간격 기준(500mm 이상,
+    # POST_SPACING 이하)을 다시 만족시킨다.
+    #
+    # 닫힌 경로는 시작·끝이 없으므로 모든 구간의 양쪽 끝을
+    # 코너로 취급하고, 끝단 기둥 높이 보정(END_POST_HEIGHT_DIFF)도
+    # 적용하지 않는다.
+    # =========================================================
+
+def create_posts_for_path(
+  entities,
+  path_points,
+  overall_height,
+  closed
+)
+  post_map = {}
+  segment_count = path_points.length - 1
+
+  (0...segment_count).each do |index|
+    raw_start = path_points[index]
+    raw_end = path_points[index + 1]
+
+    direction = unit_vector(
+      raw_start,
+      raw_end
+    )
+
+    next unless direction
+
+    raw_segment_length =
+      raw_start.distance(raw_end)
+
+    start_is_corner = closed || index > 0
+
+    end_is_corner =
+      closed || index < segment_count - 1
+
+    # =====================================================
+    # 양쪽이 모두 모서리이고 거리가 아주 짧은 구간(POST_OMIT_LIMIT 이하)
+    #
+    # 기둥을 세울 공간 자체가 부족하므로 기둥을 설치하지 않는다.
+    # =====================================================
+
+    if start_is_corner &&
+       end_is_corner &&
+       raw_segment_length <= POST_OMIT_LIMIT
+
+      next
+    end
+
+    # =====================================================
+    # 양쪽이 모두 모서리이고 거리가 짧은 구간(SHORT_CORNER_LIMIT 이하)
+    #
+    # 모서리에서 각각 250mm 이격하면 위치가 서로 넘어가므로
+    # 구간 중앙에 기둥 하나만 설치한다.
+    #
+    # 500mm 구간 → 250mm 위치
+    # 400mm 구간 → 200mm 위치
+    # =====================================================
+
+    if start_is_corner &&
+       end_is_corner &&
+       raw_segment_length <= SHORT_CORNER_LIMIT
+
+      middle_point = Geom.linear_combination(
+        0.5,
+        raw_start,
+        0.5,
+        raw_end
+      )
+
+      post_map[
+        point_key(middle_point)
+      ] = {
+        point: middle_point,
+        height: overall_height
+      }
+
+      next
+    end
+
+    # =====================================================
+    # 일반 구간
+    # 모서리에서는 기존처럼 250mm 이격
+    # =====================================================
+
+    start_point =
+      if start_is_corner
+        move_point(
+          raw_start,
+          direction,
+          CORNER_POST_OFFSET
+        )
+      else
+        raw_start
+      end
+
+    reverse_direction =
+      direction.clone
+
+    reverse_direction.reverse!
+
+    end_point =
+      if end_is_corner
+        move_point(
+          raw_end,
+          reverse_direction,
+          CORNER_POST_OFFSET
+        )
+      else
+        raw_end
+      end
+
+    segment_length =
+      start_point.distance(end_point)
+
+    next if segment_length < TOLERANCE
+
+    start_height =
+      if !closed && index.zero?
+        overall_height - END_POST_HEIGHT_DIFF
+      else
+        overall_height
+      end
+
+    end_height =
+      if !closed && index == segment_count - 1
+        overall_height - END_POST_HEIGHT_DIFF
+      else
+        overall_height
+      end
+
+    post_map[
+      point_key(start_point)
+    ] = {
+      point: start_point,
+      height: start_height
+    }
+
+    post_map[
+      point_key(end_point)
+    ] = {
+      point: end_point,
+      height: end_height
+    }
+
+    # =====================================================
+    # 일반 구간 중간 기둥
+    # 최대 1,100mm 간격
+    # =====================================================
+
+    interior_distances = []
+    distance = POST_SPACING
+
+    while distance <
+          segment_length - TOLERANCE
+
+      interior_distances << distance
+
+      distance += POST_SPACING
+    end
+
+    # =====================================================
+    # 코너/끝단 근처 기둥 간격 보정
+    #
+    # POST_SPACING 간격으로 기둥을 순서대로 배치하면, 마지막
+    # 중간 기둥과 모서리(코너 또는 끝단) 기둥 사이에 나머지
+    # 구간이 SHORT_CORNER_LIMIT(500mm) 이하로 짧게 남을 수 있다.
+    #
+    # 이 경우 모서리에 더 가까운 마지막 중간 기둥을 제거하고,
+    # 그 앞 기둥(또는 시작점) ~ 모서리 사이 남은 구간의 정중앙에
+    # 기둥을 다시 배치한다. 이렇게 재배치하면 두 구간 모두
+    # SHORT_CORNER_LIMIT 이하로 짧아지지 않으면서, 최대 간격
+    # (POST_SPACING) 기준도 넘지 않는다.
+    # =====================================================
+
+    unless interior_distances.empty?
+      tail_gap = segment_length - interior_distances.last
+
+      if tail_gap <= SHORT_CORNER_LIMIT
+        interior_distances.pop
+
+        previous_distance =
+          interior_distances.last || 0.mm
+
+        interior_distances << (
+          (previous_distance + segment_length) / 2.0
+        )
+      end
+    end
+
+    interior_distances.each do |interior_distance|
+      point = move_point(
+        start_point,
+        direction,
+        interior_distance
+      )
+
+      post_map[
+        point_key(point)
+      ] = {
+        point: point,
+        height: overall_height
+      }
+    end
+  end
+
+  post_map.each_value do |data|
+    create_post(
+      entities,
+      data[:point],
+      data[:height]
+    )
+  end
+end
+
+    # =========================================================
+    # 발끝막이판 한 구간 생성
+    #
+    # 높이 100mm
+    # 두께 6mm
+    # 지면에서 5mm 띄움
+    # 기준선 앞쪽 20mm
+    # =========================================================
+
+    def create_toe_board_segment(
+      entities,
+      start_point,
+      end_point
+    )
+      direction = unit_vector(
+        start_point,
+        end_point
+      )
+
+      return unless direction
+
+      front = front_vector(direction)
+
+      return unless front
+
+      center_start = offset_point_front(
+        start_point,
+        direction,
+        TOE_BOARD_OFFSET
+      )
+
+      center_end = offset_point_front(
+        end_point,
+        direction,
+        TOE_BOARD_OFFSET
+      )
+
+      thickness_vector =
+        front.clone
+
+      thickness_vector.length =
+        TOE_BOARD_THICKNESS / 2.0
+
+      bottom_vector = Geom::Vector3d.new(
+        0,
+        0,
+        TOE_BOARD_BOTTOM
+      )
+
+      top_vector = Geom::Vector3d.new(
+        0,
+        0,
+        TOE_BOARD_BOTTOM +
+          TOE_BOARD_HEIGHT
+      )
+
+      p1 =
+        center_start +
+        bottom_vector +
+        thickness_vector
+
+      p2 =
+        center_start +
+        bottom_vector -
+        thickness_vector
+
+      p3 =
+        center_start +
+        top_vector -
+        thickness_vector
+
+      p4 =
+        center_start +
+        top_vector +
+        thickness_vector
+
+      p5 =
+        center_end +
+        bottom_vector +
+        thickness_vector
+
+      p6 =
+        center_end +
+        bottom_vector -
+        thickness_vector
+
+      p7 =
+        center_end +
+        top_vector -
+        thickness_vector
+
+      p8 =
+        center_end +
+        top_vector +
+        thickness_vector
+
+      entities.add_face(
+        p1,
+        p5,
+        p8,
+        p4
+      )
+
+      entities.add_face(
+        p2,
+        p3,
+        p7,
+        p6
+      )
+
+      entities.add_face(
+        p4,
+        p8,
+        p7,
+        p3
+      )
+
+      entities.add_face(
+        p1,
+        p2,
+        p6,
+        p5
+      )
+
+      entities.add_face(
+        p1,
+        p4,
+        p3,
+        p2
+      )
+
+      entities.add_face(
+        p5,
+        p6,
+        p7,
+        p8
+      )
+
+      add_toe_board_quantity(center_start.distance(center_end))
+    end
+
+    # =========================================================
+    # 발끝막이판 모서리 방향 판별
+    #
+    # front_side_sign으로 정한 앞쪽 방향으로 꺾이면 안쪽,
+    # 반대 방향으로 꺾이면 바깥쪽으로 판단
+    # =========================================================
+
+    def inside_corner?(
+      previous_direction,
+      next_direction
+    )
+      previous_horizontal =
+        Geom::Vector3d.new(
+          previous_direction.x,
+          previous_direction.y,
+          0
+        )
+
+      next_horizontal =
+        Geom::Vector3d.new(
+          next_direction.x,
+          next_direction.y,
+          0
+        )
+
+      return false if previous_horizontal.length < TOLERANCE
+      return false if next_horizontal.length < TOLERANCE
+
+      previous_horizontal.normalize!
+      next_horizontal.normalize!
+
+      turn_value = previous_horizontal.cross(
+        next_horizontal
+      ).dot(Z_AXIS)
+
+      turn_value * front_side_sign > 0
+    end
+
+    # =========================================================
+    # 발끝막이판 구간 전환(코너) 처리
+    #
+    # 수평 → 경사 / 경사 → 수평: 경사 시작·종료 기둥(250mm 위치)을
+    # 수평면에 투영해 수평 발끝막이판을 연장하거나 시작점을 옮긴다.
+    # 수평 → 수평: 안쪽 모서리는 17mm 단축, 바깥쪽 모서리는 23mm 연장한다.
+    #
+    # 열린 경로의 내부 코너, 닫힌 경로의 모든 코너(마지막-첫 구간
+    # 포함)에 동일하게 사용한다.
+    # =========================================================
+
+    def apply_toe_board_transition(
+      previous_segment,
+      next_segment,
+      segments
+    )
+      previous_horizontal =
+        previous_segment[:horizontal]
+
+      next_horizontal =
+        next_segment[:horizontal]
+
+      # =====================================================
+      # 수평 → 경사
+      #
+      # 경사 시작 후 첫 기둥은 경사선을 따라 250mm 위치.
+      # 그 기둥 위치를 수평면에 투영해 수평 발끝막이판을 연장한다.
+      # =====================================================
+
+      if previous_horizontal && !next_horizontal
+        corner_point = next_segment[:start]
+
+        slope_post_point = move_point(
+          corner_point,
+          next_segment[:direction],
+          TOE_BOARD_SLOPE_TRANSITION_OFFSET
+        )
+
+        horizontal_end_point = Geom::Point3d.new(
+          slope_post_point.x,
+          slope_post_point.y,
+          corner_point.z
+        )
+
+        # 수평 발끝막이판을 별도 연장구간으로 저장
+        segments << {
+          start: corner_point.clone,
+          end: horizontal_end_point,
+          direction: unit_vector(
+            corner_point,
+            horizontal_end_point
+          ),
+          horizontal: true,
+          extension: true
+        }
+
+        return
+      end
+
+      # =====================================================
+      # 경사 → 수평
+      #
+      # 경사의 마지막 기둥 위치를 수평면에 투영한 지점부터
+      # 수평 발끝막이판을 시작한다.
+      # =====================================================
+
+      if !previous_horizontal && next_horizontal
+        corner_point = next_segment[:start]
+
+        reverse_slope_direction =
+          previous_segment[:direction].clone
+
+        reverse_slope_direction.reverse!
+
+        slope_post_point = move_point(
+          corner_point,
+          reverse_slope_direction,
+          TOE_BOARD_SLOPE_TRANSITION_OFFSET
+        )
+
+        horizontal_start_point = Geom::Point3d.new(
+          slope_post_point.x,
+          slope_post_point.y,
+          corner_point.z
+        )
+
+        # 기존 수평 발끝막이판 시작점을 투영점으로 이동
+        next_segment[:start] =
+          horizontal_start_point
+
+        return
+      end
+
+      # 수평 → 수평 모서리만 기존 절단·연장 규칙 적용
+      return unless previous_horizontal &&
+                    next_horizontal
+
+      if inside_corner?(
+        previous_segment[:direction],
+        next_segment[:direction]
+      )
+        previous_reverse =
+          previous_segment[:direction].clone
+
+        previous_reverse.reverse!
+
+        previous_segment[:end] = move_point(
+          previous_segment[:end],
+          previous_reverse,
+          TOE_BOARD_INNER_TRIM
+        )
+
+        next_segment[:start] = move_point(
+          next_segment[:start],
+          next_segment[:direction],
+          TOE_BOARD_INNER_TRIM
+        )
+      else
+        previous_segment[:end] = move_point(
+          previous_segment[:end],
+          previous_segment[:direction],
+          TOE_BOARD_OUTER_EXTEND
+        )
+
+        next_reverse =
+          next_segment[:direction].clone
+
+        next_reverse.reverse!
+
+        next_segment[:start] = move_point(
+          next_segment[:start],
+          next_reverse,
+          TOE_BOARD_OUTER_EXTEND
+        )
+      end
+    end
+
+    # =========================================================
+    # 연속 발끝막이판
+    #
+    # 열린 경로: 전체 시작·끝 각각 60mm 단축
+    # 닫힌 경로: 시작·끝이 없으므로 단축하지 않고, 마지막 구간과
+    #            첫 구간 사이도 하나의 코너로 처리한다.
+    # 안쪽 모서리: 양쪽 판 각각 17mm 단축
+    # 바깥쪽 모서리: 양쪽 판 각각 23mm 연장
+    # =========================================================
+def create_continuous_toe_board(
+  entities,
+  path_points,
+  closed = false
+)
+  return if path_points.length < 2
+
+  segments = []
+
+  (0...(path_points.length - 1)).each do |index|
+    start_point = path_points[index].clone
+    end_point = path_points[index + 1].clone
+
+    direction = unit_vector(
+      start_point,
+      end_point
+    )
+
+    next unless direction
+
+    is_horizontal =
+      direction.z.abs < TOLERANCE
+
+    segments << {
+      start: start_point,
+      end: end_point,
+      direction: direction,
+      horizontal: is_horizontal
+    }
+  end
+
+  return if segments.empty?
+
+  original_segment_count = segments.length
+
+  unless closed
+    # 실제 경로 시작점이 수평구간이면 60mm 단축
+    first_segment = segments.first
+
+    if first_segment[:horizontal]
+      first_length = first_segment[:start].distance(
+        first_segment[:end]
+      )
+
+      if first_length > TOE_BOARD_END_TRIM
+        first_segment[:start] = move_point(
+          first_segment[:start],
+          first_segment[:direction],
+          TOE_BOARD_END_TRIM
+        )
+      end
+    end
+
+    # 실제 경로 끝점이 수평구간이면 60mm 단축
+    last_segment = segments.last
+
+    if last_segment[:horizontal]
+      last_length = last_segment[:start].distance(
+        last_segment[:end]
+      )
+
+      if last_length > TOE_BOARD_END_TRIM
+        reverse_last = last_segment[:direction].clone
+        reverse_last.reverse!
+
+        last_segment[:end] = move_point(
+          last_segment[:end],
+          reverse_last,
+          TOE_BOARD_END_TRIM
+        )
+      end
+    end
+  end
+
+  # 구간 전환 처리 (열린 경로의 내부 코너)
+  (1...original_segment_count).each do |index|
+    apply_toe_board_transition(
+      segments[index - 1],
+      segments[index],
+      segments
+    )
+  end
+
+  # 닫힌 경로: 마지막 구간과 첫 구간도 하나의 코너로 연결한다.
+  if closed && original_segment_count > 1
+    apply_toe_board_transition(
+      segments[original_segment_count - 1],
+      segments[0],
+      segments
+    )
+  end
+
+  # 수평구간과 수평 연장구간에만 발끝막이판 생성
+  segments.each do |segment|
+    next unless segment[:horizontal]
+
+    direction = segment[:direction]
+    next unless direction
+
+    segment_length = segment[:start].distance(
+      segment[:end]
+    )
+
+    next if segment_length < TOLERANCE
+
+    create_toe_board_segment(
+      entities,
+      segment[:start],
+      segment[:end]
+    )
+  end
+end
+
+    # =========================================================
+    # 고정 사다리 (FIXED LADDER) 생성
+    #
+    # 선택한 기준선 1개의 시작점을 하단 기준점으로, 그 선의 수평
+    # 방향을 벽면(고정면) 방향으로 삼아 수직으로 생성한다.
+    # (front_vector로 계산한 전방이 사다리가 벽에서 투영되는
+    # 방향이며, '방향 반전' 체크박스로 반전할 수 있다.)
+    #
+    # 높이(mm)만 입력하면 디딤대 개수·등받이울 설치 여부·
+    # 브라켓 개수가 모두 자동으로 다시 계산되어 높이 조절이
+    # 가능하다.
+    # =========================================================
+
+    def scaled_vector(vector, scalar)
+      Geom::Vector3d.new(
+        vector.x * scalar,
+        vector.y * scalar,
+        vector.z * scalar
+      )
+    end
+
+    # 수평면 위에 side_axis(폭) x front_axis(두께) 크기의 사각
+    # 단면을 만들어 Z축으로 height만큼 돌출시킨다.
+    def create_rect_bar(
+      entities,
+      base_point,
+      side_axis,
+      front_axis,
+      width,
+      thickness,
+      height
+    )
+      return if height.abs < TOLERANCE
+
+      side_half = scaled_vector(side_axis, width / 2.0)
+      front_half = scaled_vector(front_axis, thickness / 2.0)
+
+      p1 = base_point + side_half + front_half
+      p2 = base_point - side_half + front_half
+      p3 = base_point - side_half - front_half
+      p4 = base_point + side_half - front_half
+
+      face = entities.add_face(p1, p2, p3, p4)
+
+      return unless face
+
+      face.reverse! if face.normal.dot(Z_AXIS) < 0
+      face.pushpull(height)
+    end
+
+    def ladder_needs_cage?(height)
+      height >= LADDER_CAGE_TRIGGER_HEIGHT
+    end
+
+    def create_ladder_base_plate(entities, base_point, side_vec, front_vec)
+      create_rect_bar(
+        entities,
+        base_point,
+        side_vec,
+        front_vec,
+        LADDER_BASE_PLATE_SIZE,
+        LADDER_BASE_PLATE_SIZE,
+        LADDER_BASE_PLATE_THICKNESS
+      )
+    end
+
+    # 레일(FB-50x6) 2본. 두께(6mm)는 side 방향, 폭(50mm)은 front
+    # 방향으로 두어 디딤대가 붙는 안쪽 면이 side 방향을 향하게 한다.
+    def create_ladder_rails(entities, base_point, side_vec, front_vec, height)
+      side_reverse = side_vec.clone
+      side_reverse.reverse!
+
+      [side_vec, side_reverse].each do |axis|
+        rail_point = move_point(
+          base_point,
+          axis,
+          LADDER_WIDTH / 2.0
+        )
+
+        create_rect_bar(
+          entities,
+          rail_point,
+          front_vec,
+          side_vec,
+          LADDER_RAIL_WIDTH,
+          LADDER_RAIL_THICKNESS,
+          height
+        )
+      end
+    end
+
+    # 디딤대(RB-ø19) @300mm
+    def create_ladder_rungs(entities, base_point, side_vec, height)
+      side_reverse = side_vec.clone
+      side_reverse.reverse!
+
+      rung_count = (height / LADDER_RUNG_SPACING).floor
+
+      (1..rung_count).each do |index|
+        z = index * LADDER_RUNG_SPACING
+
+        rung_start = move_point(
+          base_point,
+          side_vec,
+          LADDER_WIDTH / 2.0
+        ).offset(Z_AXIS, z)
+
+        rung_end = move_point(
+          base_point,
+          side_reverse,
+          LADDER_WIDTH / 2.0
+        ).offset(Z_AXIS, z)
+
+        create_pipe(
+          entities,
+          rung_start,
+          rung_end - rung_start,
+          LADDER_RUNG_DIAMETER
+        )
+      end
+    end
+
+    # 벽 브라켓(L-50x50x6t, 개략 판재로 표현). 등받이울 구간은
+    # 등받이울 자체 브라켓(@1500mm)이 있으므로 그 구간 아래까지만
+    # @2000mm 간격으로 설치한다.
+    def create_ladder_bracket(entities, base_point, side_vec, front_vec, z)
+      point_at_height = base_point.offset(Z_AXIS, z)
+
+      reverse_front = front_vec.clone
+      reverse_front.reverse!
+
+      bracket_center = move_point(
+        point_at_height,
+        reverse_front,
+        LADDER_BRACKET_PROJECTION / 2.0
+      )
+
+      create_rect_bar(
+        entities,
+        bracket_center,
+        side_vec,
+        front_vec,
+        LADDER_WIDTH,
+        LADDER_BRACKET_PROJECTION,
+        LADDER_BRACKET_THICKNESS
+      )
+    end
+
+    def create_ladder_rail_brackets(
+      entities,
+      base_point,
+      side_vec,
+      front_vec,
+      height,
+      has_cage
+    )
+      limit = has_cage ? [LADDER_CAGE_START_HEIGHT, height].min : height
+      bracket_count = (limit / LADDER_BRACKET_SPACING).floor
+
+      (0..bracket_count).each do |index|
+        z = index * LADDER_BRACKET_SPACING
+
+        next if z > limit + TOLERANCE
+        next if z < TOLERANCE # 바닥은 베이스 플레이트가 대신한다
+
+        create_ladder_bracket(entities, base_point, side_vec, front_vec, z)
+      end
+    end
+
+    # 최상단 손잡이 루프. 양쪽 레일을 그대로 연장한 뒤 위에서
+    # 반원으로 연결한다.
+    def create_ladder_top_loop(entities, base_point, side_vec, front_vec, height)
+      radius = LADDER_WIDTH / 2.0
+      straight_height = LADDER_TOP_LOOP_HEIGHT - radius
+
+      return if straight_height < 0.mm
+
+      side_reverse = side_vec.clone
+      side_reverse.reverse!
+
+      [side_vec, side_reverse].each do |axis|
+        rail_top = move_point(
+          base_point,
+          axis,
+          radius
+        ).offset(Z_AXIS, height)
+
+        create_pipe(
+          entities,
+          rail_top,
+          Geom::Vector3d.new(0, 0, straight_height),
+          LADDER_TOP_LOOP_BAR_DIAMETER
+        )
+      end
+
+      arc_center = base_point.offset(Z_AXIS, height + straight_height)
+
+      start_point = move_point(arc_center, side_vec, radius)
+      end_point = move_point(arc_center, side_reverse, radius)
+
+      loop_normal = front_vec.clone
+      loop_normal.reverse!
+
+      create_arc_pipe(
+        entities,
+        arc_center,
+        start_point,
+        end_point,
+        loop_normal,
+        LADDER_TOP_LOOP_BAR_DIAMETER
+      )
+    end
+
+    # 등받이울 후프 1개 (RB-ø16, D형 반원, 폭 600mm)
+    def create_ladder_cage_hoop(entities, base_point, side_vec, front_vec, z, radius)
+      center = base_point.offset(Z_AXIS, z)
+
+      side_reverse = side_vec.clone
+      side_reverse.reverse!
+
+      start_point = move_point(center, side_vec, radius)
+      end_point = move_point(center, side_reverse, radius)
+
+      create_arc_pipe(
+        entities,
+        center,
+        start_point,
+        end_point,
+        Z_AXIS,
+        LADDER_CAGE_HOOP_DIAMETER
+      )
+    end
+
+    # 등받이울 세로 보강대(RB-ø19). 후프 둘레를 따라 대략 @300mm
+    # 간격이 되도록 개수를 계산한다.
+    def create_ladder_cage_stanchions(
+      entities,
+      base_point,
+      side_vec,
+      front_vec,
+      cage_start,
+      cage_end,
+      radius
+    )
+      cage_height = cage_end - cage_start
+
+      return if cage_height < TOLERANCE
+
+      arc_length = Math::PI * radius
+      segments = [(arc_length / LADDER_CAGE_STANCHION_SPACING).round, 2].max
+
+      (0..segments).each do |index|
+        angle = Math::PI * index / segments.to_f
+        cos_a = Math.cos(angle)
+        sin_a = Math.sin(angle)
+
+        xy_point = Geom::Point3d.new(
+          base_point.x +
+            (side_vec.x * radius * cos_a) +
+            (front_vec.x * radius * sin_a),
+          base_point.y +
+            (side_vec.y * radius * cos_a) +
+            (front_vec.y * radius * sin_a),
+          base_point.z + cage_start
+        )
+
+        create_pipe(
+          entities,
+          xy_point,
+          Geom::Vector3d.new(0, 0, cage_height),
+          LADDER_CAGE_STANCHION_DIAMETER
+        )
+      end
+    end
+
+    def create_ladder_cage_brackets(
+      entities,
+      base_point,
+      side_vec,
+      front_vec,
+      cage_start,
+      cage_end
+    )
+      cage_height = cage_end - cage_start
+
+      return if cage_height < TOLERANCE
+
+      bracket_count = (cage_height / LADDER_CAGE_BRACKET_SPACING).floor
+
+      (0..bracket_count).each do |index|
+        z = cage_start + (index * LADDER_CAGE_BRACKET_SPACING)
+
+        next if z > cage_end + TOLERANCE
+
+        create_ladder_bracket(entities, base_point, side_vec, front_vec, z)
+      end
+    end
+
+    # 등받이울 전체 (후프 + 세로 보강대 + 전용 브라켓).
+    # 전체 높이 2.5m 지점부터, 최상단 손잡이 루프 구간(900mm)을
+    # 제외한 지점까지 설치한다.
+    def create_ladder_cage(entities, base_point, side_vec, front_vec, height)
+      cage_start = LADDER_CAGE_START_HEIGHT
+      cage_end = height - LADDER_CAGE_TOP_CLEARANCE
+
+      return if cage_end <= cage_start
+
+      radius = LADDER_CAGE_WIDTH / 2.0
+      hoop_count = ((cage_end - cage_start) / LADDER_CAGE_HOOP_SPACING).floor
+
+      (0..hoop_count).each do |index|
+        z = cage_start + (index * LADDER_CAGE_HOOP_SPACING)
+
+        create_ladder_cage_hoop(entities, base_point, side_vec, front_vec, z, radius)
+      end
+
+      last_z = cage_start + (hoop_count * LADDER_CAGE_HOOP_SPACING)
+
+      if cage_end - last_z > TOLERANCE
+        create_ladder_cage_hoop(entities, base_point, side_vec, front_vec, cage_end, radius)
+      end
+
+      create_ladder_cage_stanchions(
+        entities,
+        base_point,
+        side_vec,
+        front_vec,
+        cage_start,
+        cage_end,
+        radius
+      )
+
+      create_ladder_cage_brackets(
+        entities,
+        base_point,
+        side_vec,
+        front_vec,
+        cage_start,
+        cage_end
+      )
+    end
+
+    # =========================================================
+    # 고정 사다리 전체 생성
+    #
+    # '고정 사다리 생성' 창에서 입력한 전체 높이(mm)와 방향 반전
+    # 여부를 받아 처리한다. 선택한 선 1개의 시작점이 하단 기준점,
+    # 수평 방향이 벽면 방향이 된다.
+    # =========================================================
+
+    def create_fixed_ladder_with_params(overall_height_mm, reverse_checked)
+      model = Sketchup.active_model
+
+      selected_edges = model.selection.grep(Sketchup::Edge)
+
+      if selected_edges.length != 1
+        UI.messagebox(
+          '사다리 기준선을 1개만 선택해 주세요. ' \
+          '선택한 선의 시작점이 사다리 하단 기준점이 되고, ' \
+          '선의 수평 방향이 벽면(고정면) 방향이 됩니다.'
+        )
+
+        return false
+      end
+
+      if overall_height_mm <= 0
+        UI.messagebox('사다리 전체 높이는 0mm보다 크게 입력해 주세요.')
+        return false
+      end
+
+      @front_side_sign = reverse_checked ? -1 : 1
+
+      edge = selected_edges.first
+      base_point = edge.start.position
+
+      direction = unit_vector(
+        edge.start.position,
+        edge.end.position
+      )
+
+      if direction.nil?
+        UI.messagebox('선택한 선의 길이가 너무 짧습니다.')
+        return false
+      end
+
+      side_vec = Geom::Vector3d.new(direction.x, direction.y, 0)
+
+      if side_vec.length < TOLERANCE
+        UI.messagebox(
+          '수평 성분이 있는 선을 선택해 주세요. ' \
+          '(선택한 선의 수평 방향이 사다리가 붙는 벽면 방향이 됩니다.)'
+        )
+
+        return false
+      end
+
+      side_vec.normalize!
+
+      front_vec = front_vector(direction)
+
+      if front_vec.nil?
+        UI.messagebox('선택한 선으로는 벽 방향(전방)을 계산할 수 없습니다.')
+        return false
+      end
+
+      height = overall_height_mm.mm
+      has_cage = ladder_needs_cage?(height)
+
+      model.start_operation(
+        '고정 사다리 생성',
+        true
+      )
+
+      begin
+        group = model.active_entities.add_group
+        group.name = LADDER_GROUP_NAME
+
+        entities = group.entities
+
+        create_ladder_base_plate(entities, base_point, side_vec, front_vec)
+        create_ladder_rails(entities, base_point, side_vec, front_vec, height)
+        create_ladder_rungs(entities, base_point, side_vec, height)
+
+        create_ladder_rail_brackets(
+          entities,
+          base_point,
+          side_vec,
+          front_vec,
+          height,
+          has_cage
+        )
+
+        create_ladder_top_loop(entities, base_point, side_vec, front_vec, height)
+
+        create_ladder_cage(entities, base_point, side_vec, front_vec, height) if has_cage
+
+        model.commit_operation
+
+        model.selection.clear
+        model.selection.add(group)
+        model.active_view.zoom(group)
+
+        cage_text =
+          if has_cage
+            cage_start_mm = LADDER_CAGE_START_HEIGHT.to_mm
+            cage_end_mm = (height - LADDER_CAGE_TOP_CLEARANCE).to_mm
+
+            "설치함 (#{format_number(cage_start_mm, 0)}mm ~ " \
+            "#{format_number(cage_end_mm, 0)}mm 구간)"
+          else
+            '미설치 (전체 높이 7,000mm 미만)'
+          end
+
+        UI.messagebox(
+          "고정 사다리 생성 완료\n\n" \
+          "전체 높이: #{format_number(overall_height_mm, 0)}mm\n" \
+          "디딤대(RB-ø19 @300mm): #{(height / LADDER_RUNG_SPACING).floor}개\n" \
+          "레일(FB-50x6) 폭: #{format_number(LADDER_WIDTH.to_mm, 0)}mm\n" \
+          "등받이울(RB-ø16, @500mm): #{cage_text}\n" \
+          "벽 브라켓: 사다리 구간 @2,000mm" \
+          "#{has_cage ? ' / 등받이울 구간 @1,500mm' : ''}"
+        )
+
+        true
+      rescue StandardError => error
+        model.abort_operation
+
+        UI.messagebox(
+          "고정 사다리 생성 중 오류가 발생했습니다.\n\n#{error.message}"
+        )
+
+        puts error.full_message
+
+        false
+      end
+    end
+
+    # =========================================================
+    # 안전난간 도장 색상 (RGB 255,204,0 / 노랑)
+    #
+    # 모델 내 재질을 재사용하고, 없으면 새로 만든다.
+    # 그룹에 재질을 지정하면 별도 재질이 없는 하위 지오메트리가
+    # 이 색으로 표시된다.
+    # =========================================================
+
+    def railing_paint_material(model)
+      material = model.materials[RAIL_MATERIAL_NAME]
+      material ||= model.materials.add(RAIL_MATERIAL_NAME)
+      material.color = Sketchup::Color.new(*RAIL_PAINT_COLOR)
+      material
+    end
+
+    # =========================================================
+    # 안전난간 전체 생성
+    #
+    # '핸드레일 생성' 창에서 입력한 높이(mm) / 중간난간대 갯수 /
+    # 방향 반전 여부를 그대로 받아 처리한다.
+    #
+    # 선택한 선이 열린 경로(시작·끝이 있는 경로)이든
+    # 닫힌 경로(Closed Path / Loop)이든 모두 처리한다.
+    # =========================================================
+
+    def create_railing_with_params(overall_height_mm, rail_count, reverse_checked)
+      model = Sketchup.active_model
+
+      selected_edges =
+        model.selection.grep(
+          Sketchup::Edge
+        )
+
+      if selected_edges.empty?
+        UI.messagebox(
+          '난간 경로로 사용할 연결된 선을 선택해 주세요.'
+        )
+
+        return false
+      end
+
+      if overall_height_mm <= 0
+        UI.messagebox('전체 난간 높이는 0mm보다 크게 입력해 주세요.')
+        return false
+      end
+
+      @front_side_sign = reverse_checked ? -1 : 1
+
+      overall_height = overall_height_mm.mm
+      intermediate_heights = intermediate_rail_heights(overall_height, rail_count)
+
+      model.start_operation(
+        '최종 안전난간 생성',
+        true
+      )
+
+      begin
+        _ordered_edges,
+        ordered_vertices,
+        closed_path =
+          ordered_path(
+            selected_edges
+          )
+
+        path_points =
+          ordered_vertices.map(
+            &:position
+          )
+
+        reset_quantity_data
+
+        group =
+          model.active_entities.add_group
+
+        group.name =
+          'FINAL_SAFETY_RAILING'
+
+        entities =
+          group.entities
+
+        # 기둥 생성
+        create_posts_for_path(
+          entities,
+          path_points,
+          overall_height,
+          closed_path
+        )
+
+        # 중앙 가로난간
+        # 사용자가 지정(또는 자동 계산)한 개수만큼 등간격 배치
+        # 기준선 앞 20mm / 기존 Ø19 규격 유지
+        intermediate_heights.each do |rail_height|
+          create_continuous_rail(
+            entities,
+            path_points,
+            rail_height,
+            MIDDLE_RAIL_DIAMETER,
+            LOWER_MIDDLE_OFFSET,
+            0.mm,
+            closed_path
+          )
+        end
+
+        # 상부 가로난간
+        # 기준선 중심
+        # 열린 경로는 전체 시작·끝에서 각각 58mm 단축
+        # 닫힌 경로는 단축 없이 루프로 연결
+        create_continuous_rail(
+          entities,
+          path_points,
+          overall_height,
+          TOP_RAIL_DIAMETER,
+          0.mm,
+          TOP_RAIL_END_TRIM,
+          closed_path
+        )
+
+        unless closed_path
+          first_direction = unit_vector(
+            path_points[0],
+            path_points[1]
+          )
+
+          last_direction = unit_vector(
+            path_points[-2],
+            path_points[-1]
+          )
+
+          # 상부 난간 시작점 90도 엘보
+          create_vertical_end_elbow(
+            entities,
+            path_points[0],
+            first_direction,
+            true,
+            overall_height
+          )
+
+          # 상부 난간 끝점 90도 엘보
+          create_vertical_end_elbow(
+            entities,
+            path_points[-1],
+            last_direction,
+            false,
+            overall_height
+          )
+        end
+
+        # 발끝막이판
+        create_continuous_toe_board(
+          entities,
+          path_points,
+          closed_path
+        )
+
+        # 안전난간 도장 (노랑 RGB 255,204,0)
+        group.material = railing_paint_material(model)
+
+        store_quantity_data(group)
+
+        model.commit_operation
+
+        model.selection.clear
+        model.selection.add(group)
+        model.active_view.zoom(group)
+
+        path_type_text =
+          closed_path ? '닫힌 루프(Closed Path)' : '열린 경로(시작·끝 있음)'
+
+        end_trim_text =
+          if closed_path
+            "상부 난간: 닫힌 루프이므로 시작·끝 절단 없이 연결\n" \
+            "발끝막이판: 닫힌 루프이므로 시작·끝 절단 없이 연결\n" \
+            "안쪽/바깥쪽 모서리: 안쪽 17mm 단축, 바깥쪽 23mm 연장"
+          else
+            "상부 난간: 전체 양 끝 58mm 절단\n" \
+            "발끝막이판: 안쪽 17mm 단축, 바깥쪽 23mm 연장"
+          end
+
+        UI.messagebox(
+          "안전난간 생성 완료\n\n" \
+          "경로 형태: #{path_type_text}\n" \
+          "전체 높이: #{format_number(overall_height_mm, 0)}mm\n" \
+          "중앙 난간대: #{intermediate_heights.length}개 / 등간격 배치\n" \
+          "기둥 최대 간격: 1,100mm\n" \
+          "모서리 기둥 이격: 양쪽 250mm (구간이 짧으면 중앙 1개)\n" \
+          "중앙난간·발끝막이판: 기준선 앞 20mm\n" \
+          "#{end_trim_text}"
+        )
+
+        true
+      rescue StandardError => error
+        model.abort_operation
+
+        UI.messagebox(
+          "안전난간 생성 중 오류가 발생했습니다.\n\n" \
+          "#{error.message}"
+        )
+
+        puts error.full_message
+
+        false
+      end
+    end
+
+    # =========================================================
+    # 도구모음 아이콘 (노란색 핸드레일)
+    #
+    # PNG를 소스에 base64로 내장해 별도 이미지 파일 없이도
+    # rb 파일 하나만으로 배포할 수 있게 한다.
+    # =========================================================
+
+    ICON_PNG_BASE64 =
+      'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAi0lEQVR42u3XwQmAMBAAwfvZhW3Z' \
+      'ki1YiAVY2Yk/EUUCConOwv0kwoCJiZAkSZJOm8fIlgfAEwC5dE0OAAAAAABwDAJ47xMoeUFt6wAA' \
+      'AAAAAAAAAADwK+w2CAAAAJugYxAAAAAAAAAAAAAAAAAA/g3QD1Pu5+66eXz+ampZpxjgawMAAAAA' \
+      'kiRJWytJClJBB1RhNwAAAABJRU5ErkJggg=='.freeze
+
+    def icon_path
+      @icon_path ||= begin
+        dir = File.join(Sketchup.temp_dir, 'HyeRyeonTools_SafetyHandrail')
+        Dir.mkdir(dir) unless Dir.exist?(dir)
+
+        path = File.join(dir, 'handrail_icon.png')
+
+        File.open(path, 'wb') do |file|
+          file.write(Base64.decode64(ICON_PNG_BASE64))
+        end
+
+        path
+      end
+    end
+
+    # =========================================================
+    # HTML 대화상자
+    #
+    # 대화상자 하나를 재사용하면서 화면(메인 메뉴 / 핸드레일 생성 /
+    # 물량 산출)을 set_html로 전환한다.
+    # 배색: 파랑 · 하늘 · 초록 · 노랑
+    # =========================================================
+
+    THEME_STYLE = <<~CSS.freeze
+      :root {
+        --blue: #1e5799;
+        --sky: #4dabf7;
+        --green: #2f9e44;
+        --yellow: #ffc107;
+        --bg: #f2f7fd;
+        --card: #ffffff;
+        --text: #1b2733;
+        --muted: #66788f;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', Arial, sans-serif;
+        background: var(--bg);
+        color: var(--text);
+      }
+      .header {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 16px 20px;
+        background: linear-gradient(120deg, var(--blue), var(--sky));
+        color: #ffffff;
+      }
+      .header h1 {
+        margin: 0;
+        font-size: 17px;
+        font-weight: 700;
+      }
+      .body { padding: 18px 20px 20px; }
+      .menu-btn {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        width: 100%;
+        background: var(--card);
+        border: 2px solid #e3ecf7;
+        border-radius: 12px;
+        padding: 14px 16px;
+        margin-bottom: 14px;
+        cursor: pointer;
+        text-align: left;
+        box-shadow: 0 2px 6px rgba(30, 87, 153, 0.08);
+        transition: transform .12s ease, box-shadow .12s ease, border-color .12s ease;
+      }
+      .menu-btn:hover {
+        border-color: var(--sky);
+        transform: translateY(-1px);
+        box-shadow: 0 6px 14px rgba(30, 87, 153, 0.16);
+      }
+      .menu-btn.create { border-left: 6px solid var(--yellow); }
+      .menu-btn.quantity { border-left: 6px solid var(--green); }
+      .menu-btn .label { font-size: 15px; font-weight: 700; color: var(--blue); display: block; }
+      .menu-btn .desc { font-size: 12px; color: var(--muted); margin-top: 3px; display: block; }
+      label { display: block; font-size: 13px; font-weight: 700; color: var(--blue); margin: 14px 0 6px; }
+      input[type="number"] {
+        width: 100%;
+        padding: 10px 12px;
+        font-size: 15px;
+        border: 2px solid #cfe2f7;
+        border-radius: 8px;
+        background: #fbfdff;
+        color: var(--text);
+      }
+      input[type="number"]:focus { outline: none; border-color: var(--sky); background: #ffffff; }
+      .hint { font-size: 11px; color: var(--muted); margin-top: 5px; }
+      .checkbox-row {
+        margin-top: 18px;
+        padding: 12px 14px;
+        background: #fff8e1;
+        border: 1px solid #ffe08a;
+        border-radius: 10px;
+      }
+      .checkbox-row label {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 0;
+        font-size: 13px;
+        color: #7a5b00;
+        cursor: pointer;
+      }
+      .checkbox-row input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--yellow); }
+      .checkbox-row .sub { font-weight: 400; color: var(--muted); font-size: 11px; }
+      .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+      button.primary, button.secondary {
+        padding: 10px 20px;
+        font-size: 13px;
+        font-weight: 700;
+        border: none;
+        border-radius: 8px;
+        cursor: pointer;
+      }
+      button.primary { background: var(--green); color: #ffffff; }
+      button.primary:hover { background: #268239; }
+      button.secondary { background: #e7edf5; color: #33475b; }
+      button.secondary:hover { background: #d9e2ee; }
+      .note { color: var(--muted); font-size: 12px; margin-bottom: 12px; }
+      table { width: 100%; border-collapse: collapse; }
+      th, td { border: 1px solid #d9e4f2; padding: 8px; font-size: 13px; }
+      th { background: var(--blue); color: #ffffff; text-align: center; }
+      td.num { text-align: right; }
+      tbody tr:nth-child(odd) { background: #f7fafe; }
+      tr.elbow-row { background: #fffbea !important; }
+      tfoot td { font-weight: 700; background: #eaf3ff; }
+      .summary-bar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin: 0 0 14px;
+      }
+      .summary-bar .chip {
+        border-radius: 10px;
+        padding: 8px 14px;
+        color: #ffffff;
+        font-size: 12px;
+        min-width: 120px;
+      }
+      .summary-bar .chip b { display: block; font-size: 18px; margin-top: 2px; }
+      .chip.c1 { background: var(--blue); }
+      .chip.c2 { background: var(--sky); }
+      .chip.c3 { background: var(--green); }
+      .chip.c4 { background: #c98e00; }
+    CSS
+
+    def handrail_svg(size = 34)
+      <<~SVG
+        <svg width="#{size}" height="#{size}" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+          <rect x="4" y="50" width="56" height="6" rx="1" fill="#1e5799"/>
+          <rect x="8" y="16" width="8" height="35" fill="#b58800"/>
+          <rect x="9" y="18" width="6" height="32" fill="#ffc107"/>
+          <rect x="26" y="16" width="8" height="35" fill="#b58800"/>
+          <rect x="27" y="18" width="6" height="32" fill="#ffc107"/>
+          <rect x="44" y="16" width="8" height="35" fill="#b58800"/>
+          <rect x="45" y="18" width="6" height="32" fill="#ffc107"/>
+          <rect x="8" y="10" width="48" height="10" rx="2" fill="#b58800"/>
+          <rect x="9" y="12" width="46" height="6" rx="1" fill="#ffc107"/>
+          <rect x="8" y="30" width="48" height="6" rx="2" fill="#b58800"/>
+          <rect x="9" y="31" width="46" height="4" rx="1" fill="#ffc107"/>
+        </svg>
+      SVG
+    end
+
+    def quantity_svg(size = 34)
+      <<~SVG
+        <svg width="#{size}" height="#{size}" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+          <rect x="10" y="6" width="44" height="54" rx="6" fill="#eaf4ff" stroke="#1e5799" stroke-width="3"/>
+          <rect x="22" y="2" width="20" height="10" rx="3" fill="#4dabf7"/>
+          <rect x="16" y="20" width="32" height="5" rx="2" fill="#2f9e44"/>
+          <rect x="16" y="30" width="32" height="5" rx="2" fill="#4dabf7"/>
+          <rect x="16" y="40" width="32" height="5" rx="2" fill="#ffc107"/>
+          <rect x="16" y="50" width="20" height="5" rx="2" fill="#2f9e44"/>
+        </svg>
+      SVG
+    end
+
+    def ladder_svg(size = 34)
+      <<~SVG
+        <svg width="#{size}" height="#{size}" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+          <rect x="16" y="4" width="6" height="56" fill="#1e5799"/>
+          <rect x="42" y="4" width="6" height="56" fill="#1e5799"/>
+          <rect x="16" y="12" width="32" height="5" fill="#4dabf7"/>
+          <rect x="16" y="26" width="32" height="5" fill="#4dabf7"/>
+          <rect x="16" y="40" width="32" height="5" fill="#4dabf7"/>
+          <rect x="16" y="54" width="32" height="5" fill="#4dabf7"/>
+          <path d="M14 4 a18 18 0 0 1 36 0" fill="none" stroke="#2f9e44" stroke-width="5"/>
+        </svg>
+      SVG
+    end
+
+    def dialog
+      return @dialog if @dialog
+
+      @dialog = UI::HtmlDialog.new(
+        dialog_title: PLUGIN_NAME,
+        preferences_key: 'HyeRyeonTools_SafetyHandrail',
+        scrollable: true,
+        resizable: true,
+        width: 380,
+        height: 320,
+        style: UI::HtmlDialog::STYLE_DIALOG
+      )
+
+      @dialog.add_action_callback('menu_action') do |_context, action|
+        case action
+        when 'create'
+          show_create_panel
+        when 'ladder'
+          show_ladder_panel
+        when 'quantity'
+          show_quantity_panel
+        end
+      end
+
+      @dialog.add_action_callback('back_to_menu') do |_context, _param|
+        show_main_menu
+      end
+
+      @dialog.add_action_callback('submit_create') do |_context, payload|
+        handle_submit_create(payload)
+      end
+
+      @dialog.add_action_callback('submit_ladder') do |_context, payload|
+        handle_submit_ladder(payload)
+      end
+
+      @dialog.add_action_callback('export_csv') do |_context, _param|
+        export_quantity_csv
+      end
+
+      @dialog.add_action_callback('close_dialog') do |_context, _param|
+        @dialog.close
+      end
+
+      @dialog.set_on_closed { @dialog = nil }
+
+      @dialog
+    end
+
+    def main_menu_html
+      <<~HTML
+        <!doctype html>
+        <html lang="ko">
+        <head>
+          <meta charset="UTF-8">
+          <style>#{THEME_STYLE}</style>
+        </head>
+        <body>
+          <div class="header">
+            #{handrail_svg(30)}
+            <h1>PLANTEC_안전난간</h1>
+          </div>
+          <div class="body">
+            <button type="button" class="menu-btn create" onclick="window.location='skp:menu_action@create'">
+              #{handrail_svg(36)}
+              <span>
+                <span class="label">핸드레일 생성</span>
+                <span class="desc">선택한 선을 따라 안전난간을 생성합니다</span>
+              </span>
+            </button>
+            <button type="button" class="menu-btn create" onclick="window.location='skp:menu_action@ladder'">
+              #{ladder_svg(36)}
+              <span>
+                <span class="label">고정 사다리 생성</span>
+                <span class="desc">선택한 기준선 위치에 높이 조절 가능한 고정 사다리를 생성합니다</span>
+              </span>
+            </button>
+            <button type="button" class="menu-btn quantity" onclick="window.location='skp:menu_action@quantity'">
+              #{quantity_svg(36)}
+              <span>
+                <span class="label">물량 산출</span>
+                <span class="desc">선택한 난간의 물량표를 산출합니다</span>
+              </span>
+            </button>
+          </div>
+        </body>
+        </html>
+      HTML
+    end
+
+    def create_panel_html(default_height, default_count)
+      <<~HTML
+        <!doctype html>
+        <html lang="ko">
+        <head>
+          <meta charset="UTF-8">
+          <style>#{THEME_STYLE}</style>
+        </head>
+        <body>
+          <div class="header">
+            #{handrail_svg(30)}
+            <h1>핸드레일 생성</h1>
+          </div>
+          <div class="body">
+            <label for="height">전체 난간 높이 (mm)</label>
+            <input type="number" id="height" value="#{default_height}" min="1" step="1" oninput="onHeightChange()">
+
+            <label for="railCount">중간난간대 갯수</label>
+            <input type="number" id="railCount" value="#{default_count}" min="0" step="1">
+            <div class="hint">높이를 바꾸면 자동으로 계산되며, 직접 입력해 조정할 수도 있습니다.</div>
+
+            <div class="checkbox-row">
+              <label>
+                <input type="checkbox" id="reverse">
+                방향 반전
+                <span class="sub">(체크 해제: +1 · 체크: -1)</span>
+              </label>
+            </div>
+
+            <div class="actions">
+              <button type="button" class="secondary" onclick="window.location='skp:back_to_menu@'">뒤로</button>
+              <button type="button" class="primary" onclick="submitCreate()">핸드레일 생성</button>
+            </div>
+          </div>
+          <script>
+            function computeDefaultCount(heightMm) {
+              if (heightMm < 1200) return 1;
+              return Math.max(2, Math.floor(heightMm / 600));
+            }
+            function onHeightChange() {
+              var h = parseFloat(document.getElementById('height').value) || 0;
+              document.getElementById('railCount').value = computeDefaultCount(h);
+            }
+            function submitCreate() {
+              var h = parseFloat(document.getElementById('height').value);
+              var c = parseInt(document.getElementById('railCount').value, 10);
+              var r = document.getElementById('reverse').checked;
+              if (!h || h <= 0) { alert('전체 난간 높이를 입력해 주세요.'); return; }
+              if (isNaN(c) || c < 0) { alert('중간난간대 갯수를 확인해 주세요.'); return; }
+              var payload = encodeURIComponent(JSON.stringify({height: h, count: c, reverse: r}));
+              window.location = 'skp:submit_create@' + payload;
+            }
+          </script>
+        </body>
+        </html>
+      HTML
+    end
+
+    def ladder_panel_html(default_height)
+      <<~HTML
+        <!doctype html>
+        <html lang="ko">
+        <head>
+          <meta charset="UTF-8">
+          <style>#{THEME_STYLE}</style>
+        </head>
+        <body>
+          <div class="header">
+            #{ladder_svg(30)}
+            <h1>고정 사다리 생성</h1>
+          </div>
+          <div class="body">
+            <div class="note">
+              기준선 1개를 선택한 후 생성해 주세요.<br>
+              선택한 선의 시작점이 사다리 하단, 선의 수평 방향이
+              벽면(고정면) 방향이 됩니다.
+            </div>
+
+            <label for="height">사다리 전체 높이 (mm)</label>
+            <input type="number" id="height" value="#{default_height}" min="1" step="1">
+            <div class="hint">
+              높이만 바꾸면 디딤대 개수·브라켓 개수가 자동으로 다시 계산됩니다.<br>
+              전체 높이 7,000mm 이상이면 2,500mm 지점부터 등받이울이 자동으로 추가됩니다.
+            </div>
+
+            <div class="checkbox-row">
+              <label>
+                <input type="checkbox" id="reverse">
+                방향 반전
+                <span class="sub">(체크 해제: +1 · 체크: -1, 사다리가 투영되는 방향)</span>
+              </label>
+            </div>
+
+            <div class="actions">
+              <button type="button" class="secondary" onclick="window.location='skp:back_to_menu@'">뒤로</button>
+              <button type="button" class="primary" onclick="submitLadder()">사다리 생성</button>
+            </div>
+          </div>
+          <script>
+            function submitLadder() {
+              var h = parseFloat(document.getElementById('height').value);
+              var r = document.getElementById('reverse').checked;
+              if (!h || h <= 0) { alert('사다리 전체 높이를 입력해 주세요.'); return; }
+              var payload = encodeURIComponent(JSON.stringify({height: h, reverse: r}));
+              window.location = 'skp:submit_ladder@' + payload;
+            }
+          </script>
+        </body>
+        </html>
+      HTML
+    end
+
+    def quantity_panel_html(selected_count, rows)
+      total_length = rows.sum { |row| row[:length_m] || 0 }
+      total_weight = rows.sum { |row| row[:weight_kg] || 0 }
+      total_area   = rows.sum { |row| row[:area_m2] || 0 }
+      total_qty    = rows.sum { |row| row[:qty] || 0 }
+
+      table_rows = rows.map do |row|
+        row_class = row[:qty].nil? ? '' : ' class="elbow-row"'
+        <<~HTML
+          <tr#{row_class}>
+            <td>#{row[:name]}</td>
+            <td>#{row[:spec]}</td>
+            <td class="num">#{row[:length_m] ? format_number(row[:length_m], 3) : '-'}</td>
+            <td class="num">#{row[:weight_kg] ? format_number(row[:weight_kg], 2) : '-'}</td>
+            <td class="num">#{row[:area_m2] ? format_number(row[:area_m2], 3) : '-'}</td>
+            <td class="num">#{row[:count_6m] || '-'}</td>
+            <td class="num">#{row[:qty].nil? ? '-' : "#{row[:qty]} EA"}</td>
+          </tr>
+        HTML
+      end.join
+
+      <<~HTML
+        <!doctype html>
+        <html lang="ko">
+        <head>
+          <meta charset="UTF-8">
+          <style>#{THEME_STYLE}</style>
+        </head>
+        <body>
+          <div class="header">
+            #{quantity_svg(30)}
+            <h1>물량 산출</h1>
+          </div>
+          <div class="body">
+            <div class="note">
+              선택 난간: #{selected_count}개 / 재질: SPP(B) / Carbon Steel &middot;
+              6m 구매수량은 총길이÷6m 올림값이며 절단 최적화 및 로스는 반영하지 않음
+            </div>
+            <table>
+              <thead>
+                <tr>
+                  <th>구분</th><th>규격</th><th>길이 (m)</th>
+                  <th>무게 (kg)</th><th>표면적 (m&sup2;)</th><th>6m 구매본수</th><th>수량 (EA)</th>
+                </tr>
+              </thead>
+              <tbody>#{table_rows}</tbody>
+              <tfoot>
+                <tr>
+                  <td colspan="2">합계</td>
+                  <td class="num">#{format_number(total_length, 3)}</td>
+                  <td class="num">#{format_number(total_weight, 2)}</td>
+                  <td class="num">#{format_number(total_area, 3)}</td>
+                  <td class="num">-</td>
+                  <td class="num">#{total_qty} EA</td>
+                </tr>
+              </tfoot>
+            </table>
+            <div class="actions">
+              <button type="button" class="secondary" onclick="window.location='skp:back_to_menu@'">뒤로</button>
+              <button type="button" class="secondary" onclick="window.location='skp:export_csv@'">엑셀(CSV) 저장</button>
+              <button type="button" class="primary" onclick="window.location='skp:close_dialog@'">닫기</button>
+            </div>
+          </div>
+        </body>
+        </html>
+      HTML
+    end
+
+    def show_main_menu
+      dialog.set_size(380, 320)
+      dialog.set_html(main_menu_html)
+      dialog.show
+    end
+
+    def show_create_panel
+      default_height = DEFAULT_RAIL_HEIGHT.to_mm.round
+      default_count = auto_intermediate_rail_count(DEFAULT_RAIL_HEIGHT)
+
+      dialog.set_size(420, 500)
+      dialog.set_html(create_panel_html(default_height, default_count))
+      dialog.show
+    end
+
+    def show_ladder_panel
+      default_height = 3000
+
+      dialog.set_size(420, 480)
+      dialog.set_html(ladder_panel_html(default_height))
+      dialog.show
+    end
+
+    def show_quantity_panel
+      result = gather_quantity_totals
+
+      if result.nil?
+        UI.messagebox('물량을 산출할 FINAL_SAFETY_RAILING 그룹을 선택해 주세요.')
+        return
+      end
+
+      groups, totals, missing = result
+
+      if missing.any?
+        UI.messagebox(
+          "선택한 난간 중 #{missing.length}개는 물량 데이터가 없습니다.\n" \
+          "이 파일의 새 버전으로 다시 생성한 난간만 정확히 산출할 수 있습니다."
+        )
+      end
+
+      return if groups.length == missing.length
+
+      rows = build_quantity_rows(totals)
+
+      dialog.set_size(980, 580)
+      dialog.set_html(quantity_panel_html(groups.length - missing.length, rows))
+      dialog.show
+    end
+
+    def handle_submit_create(payload)
+      data = JSON.parse(payload)
+
+      success = create_railing_with_params(
+        data['height'].to_f,
+        data['count'].to_i,
+        data['reverse'] == true
+      )
+
+      show_main_menu if success
+    rescue StandardError => error
+      UI.messagebox("입력값을 처리하는 중 오류가 발생했습니다.\n\n#{error.message}")
+    end
+
+    def handle_submit_ladder(payload)
+      data = JSON.parse(payload)
+
+      success = create_fixed_ladder_with_params(
+        data['height'].to_f,
+        data['reverse'] == true
+      )
+
+      show_main_menu if success
+    rescue StandardError => error
+      UI.messagebox("입력값을 처리하는 중 오류가 발생했습니다.\n\n#{error.message}")
+    end
+
+    # =========================================================
+    # 메뉴 및 도구모음 등록
+    #
+    # 도구모음에는 노란색 핸드레일 아이콘 하나만 표시한다.
+    # 클릭하면 '핸드레일 생성' / '물량 산출'을 고르는 메뉴가 열린다.
+    # =========================================================
+
+    unless file_loaded?(__FILE__)
+      tool_command = UI::Command.new(PLUGIN_NAME) { show_main_menu }
+      tool_command.tooltip = PLUGIN_NAME
+      tool_command.status_bar_text = '핸드레일 생성 / 물량 산출 메뉴를 엽니다.'
+      tool_command.small_icon = icon_path
+      tool_command.large_icon = icon_path
+
+      toolbar = UI::Toolbar.new(PLUGIN_NAME)
+      toolbar.add_item(tool_command)
+      toolbar.restore
+
+      submenu = UI.menu('Extensions').add_submenu(PLUGIN_NAME)
+      submenu.add_item(tool_command)
+
+      file_loaded(__FILE__)
+    end
+  end
+end

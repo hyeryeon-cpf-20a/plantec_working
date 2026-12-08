@@ -133,6 +133,30 @@ module HyeRyeonTools
     LADDER_CAGE_STANCHION_SPACING  = 300.mm # 수직 부재 배치 간격(개략, A-SECTION 참고)
 
     # =========================================================
+    # 체크 플레이트(무늬 강판, Checker Plate) 치수/사양
+    #
+    # 선택한 평면(Face)의 가로·세로 크기에 맞춰 두께만큼 돌출시킨
+    # 사각 판(육면체)으로 간략화해 생성한다. 두께별 단중은 제조사
+    # 사양표(현대제철) 기준 실측값이며, 무늬(다이아몬드 엠보싱) 때문에
+    # 평판 밀도 계산값보다 조금 더 무겁다.
+    # =========================================================
+
+    CHECKER_PLATE_GROUP_NAME = 'FINAL_CHECKER_PLATE'.freeze
+    CHECKER_PLATE_MATERIAL_NAME = 'PLANTEC_체크플레이트_SILVER'.freeze
+    CHECKER_PLATE_COLOR = [192, 192, 192].freeze # 은색 (텍스처 로드 실패 시 대체 색상)
+    CHECKER_PLATE_TEXTURE_TILE_SIZE = 200.mm # 텍스처 1장이 매핑되는 실측 크기(개략)
+
+    CHECKER_PLATE_DEFAULT_THICKNESS = 6.0 # mm
+
+    # 두께(mm) => 단중(kg/m^2), 현대제철 체크 플레이트 사양표 기준
+    CHECKER_PLATE_UNIT_WEIGHT = {
+      3.2 => 26.79,
+      4.5 => 37.00,
+      6.0 => 48.77,
+      8.0 => 64.47
+    }.freeze
+
+    # =========================================================
     # 전체 높이에 따른 중앙 난간대 자동 계산
     #
     # 1,200mm 미만 : 중앙 난간대 1개 (정중앙)
@@ -269,6 +293,88 @@ module HyeRyeonTools
       area_mm2 * length_mm * SPPB_DENSITY
     end
 
+    # 고정 사다리 전체 중량(kg). 부재별 개수는 create_ladder_* 의
+    # 생성 로직(while 루프/floor 나눗셈)과 동일한 식으로 다시 계산하며
+    # (Scale하지 않고 재계산), 재질은 안전난간과 동일(SPP(B)/Carbon
+    # Steel 밀도)로 본다.
+    def ladder_total_weight_kg(
+      width_mm,
+      platform_height_mm,
+      total_height_mm,
+      rung_spacing_mm,
+      bracket_spacing_mm,
+      has_cage,
+      cage_start_mm,
+      cage_end_mm,
+      cage_frame_spacing_mm
+    )
+      weight = 0.0
+      tol = TOLERANCE.to_mm
+
+      # 수직 기둥 2본 + 하부 베이스 플레이트 2개
+      weight += 2 * plate_weight_kg(total_height_mm, LADDER_POST_SIZE.to_mm, LADDER_POST_SIZE.to_mm)
+
+      weight += 2 * plate_weight_kg(
+        LADDER_FOOT_PLATE_SIZE.to_mm,
+        LADDER_FOOT_PLATE_SIZE.to_mm,
+        LADDER_FOOT_PLATE_THICKNESS.to_mm
+      )
+
+      # 발판(RB-ø19)
+      rung_count = (platform_height_mm / rung_spacing_mm).floor
+      weight += rung_count * round_bar_weight_kg(width_mm, LADDER_RUNG_DIAMETER.to_mm)
+
+      # 벽 브라켓(사각 50x50, 레벨당 좌우 2개)
+      bracket_levels = 0
+      z = LADDER_LOWEST_BRACKET_HEIGHT.to_mm
+
+      while z <= total_height_mm + tol
+        bracket_levels += 1
+        z += bracket_spacing_mm
+      end
+
+      weight += bracket_levels * 2 * plate_weight_kg(
+        LADDER_WALL_OFFSET.to_mm,
+        LADDER_BRACKET_SIZE.to_mm,
+        LADDER_BRACKET_SIZE.to_mm
+      )
+
+      # 상부 보조 발판(6t 평판)
+      weight += plate_weight_kg(
+        width_mm,
+        LADDER_TOP_PLATFORM_DEPTH.to_mm,
+        LADDER_TOP_PLATFORM_THICKNESS.to_mm
+      )
+
+      if has_cage && (cage_end_mm - cage_start_mm > tol)
+        u_path_length_mm = (2 * LADDER_CAGE_STRAIGHT.to_mm) + (Math::PI * LADDER_CAGE_RADIUS.to_mm)
+
+        frame_count = 0
+        fz = cage_start_mm
+
+        while fz < cage_end_mm - tol
+          frame_count += 1
+          fz += cage_frame_spacing_mm
+        end
+
+        frame_count += 1 # 사다리 최상단 프레임
+
+        weight += frame_count * plate_weight_kg(
+          u_path_length_mm,
+          LADDER_CAGE_FRAME_HEIGHT.to_mm,
+          LADDER_CAGE_FRAME_THICKNESS.to_mm
+        )
+
+        segments = [(u_path_length_mm / LADDER_CAGE_STANCHION_SPACING.to_mm).round, 2].max
+        stanchion_count = segments + 1
+        cage_height_mm = cage_end_mm - cage_start_mm
+
+        weight += stanchion_count * round_bar_weight_kg(cage_height_mm, LADDER_CAGE_STANCHION_DIAMETER.to_mm)
+      end
+
+      weight
+    end
+
     def pipe_paint_area_m2(length_mm, od_mm)
       Math::PI * od_mm * length_mm / 1_000_000.0
     end
@@ -294,21 +400,38 @@ module HyeRyeonTools
       format("%.#{digits}f", value)
     end
 
-    def selected_railing_groups
+    def selected_bom_groups
       Sketchup.active_model.selection.grep(Sketchup::Group).select do |group|
         group.name == 'FINAL_SAFETY_RAILING' ||
+          group.name == LADDER_GROUP_NAME ||
+          group.name == CHECKER_PLATE_GROUP_NAME ||
           !group.get_attribute(BOM_DICTIONARY, 'VERSION').nil?
       end
     end
 
-    # 선택된 난간 그룹들의 물량을 합산한다.
-    # 반환값: [groups, totals, missing] / 선택된 난간이 없으면 nil
+    # 그룹에 기록된 물량 데이터 종류를 판별한다.
+    # TYPE 속성이 있으면 그대로 쓰고(고정 사다리/체크플레이트),
+    # 없으면 VERSION 속성 유무로 구버전 안전난간 여부를 판단한다.
+    # 둘 다 없으면 물량 데이터가 없는 것으로 보고 nil을 반환한다.
+    def group_bom_type(group)
+      explicit_type = group.get_attribute(BOM_DICTIONARY, 'TYPE')
+      return explicit_type if explicit_type
+
+      return 'RAILING' unless group.get_attribute(BOM_DICTIONARY, 'VERSION').nil?
+
+      nil
+    end
+
+    # 선택된 그룹들의 물량을 종류별로 합산한다.
+    # 반환값: [groups, has_railing, railing_totals, ladder_rows,
+    #          checker_total_weight, checker_count, missing]
+    # 선택된 그룹이 없으면 nil
     def gather_quantity_totals
-      groups = selected_railing_groups
+      groups = selected_bom_groups
 
       return nil if groups.empty?
 
-      totals = {
+      railing_totals = {
         'PIPE_42' => 0.0,
         'PIPE_19' => 0.0,
         'TOE_BOARD' => 0.0,
@@ -318,122 +441,176 @@ module HyeRyeonTools
         'ELBOW_19_45' => 0
       }
 
+      has_railing = false
+      ladder_rows = []
+      checker_total_weight = 0.0
+      checker_count = 0
       missing = []
 
       groups.each do |group|
-        if group.get_attribute(BOM_DICTIONARY, 'VERSION').nil?
-          missing << group
-          next
-        end
+        case group_bom_type(group)
+        when 'RAILING'
+          has_railing = true
 
-        totals.each_key do |key|
-          totals[key] += group.get_attribute(BOM_DICTIONARY, key, 0.0).to_f
+          railing_totals.each_key do |key|
+            railing_totals[key] += group.get_attribute(BOM_DICTIONARY, key, 0.0).to_f
+          end
+        when 'LADDER'
+          ladder_rows << {
+            height_mm: group.get_attribute(BOM_DICTIONARY, 'TOTAL_HEIGHT_MM', 0.0).to_f,
+            weight_kg: group.get_attribute(BOM_DICTIONARY, 'WEIGHT_KG', 0.0).to_f
+          }
+        when 'CHECKER_PLATE'
+          checker_total_weight += group.get_attribute(BOM_DICTIONARY, 'WEIGHT_KG', 0.0).to_f
+          checker_count += 1
+        else
+          missing << group
         end
       end
 
-      [groups, totals, missing]
+      [groups, has_railing, railing_totals, ladder_rows, checker_total_weight, checker_count, missing]
     end
 
     # 물량표에 표시할 행 데이터를 만든다.
     # 파이프/판재 행은 length_m·weight_kg·area_m2·count_6m을 사용하고
     # 엘보 행은 qty(EA)와 규격별 단위중량으로 계산한 weight_kg를 사용한다
     # (length_m·area_m2·count_6m은 nil → 표에서 '-' 로 표시).
-    def build_quantity_rows(totals)
-      pipe42_len = totals['PIPE_42']
-      pipe19_len = totals['PIPE_19']
-      toe_len    = totals['TOE_BOARD']
+    # 고정 사다리/체크플레이트 행은 weight_kg만 채우고 나머지는 nil로
+    # 두며, 고정 사다리의 전체 높이는 spec 칸에 표시한다.
+    def build_quantity_rows(
+      has_railing,
+      railing_totals,
+      ladder_rows = [],
+      checker_total_weight = 0.0,
+      checker_count = 0
+    )
+      rows = []
 
-      elbow_42_90_qty = totals['ELBOW_42_90'].to_i
-      elbow_42_45_qty = totals['ELBOW_42_45'].to_i
-      elbow_19_90_qty = totals['ELBOW_19_90'].to_i
-      elbow_19_45_qty = totals['ELBOW_19_45'].to_i
+      if has_railing
+        pipe42_len = railing_totals['PIPE_42']
+        pipe19_len = railing_totals['PIPE_19']
+        toe_len    = railing_totals['TOE_BOARD']
 
-      [
-        {
-          name: '상부난간 + 기둥',
-          spec: 'SPP(B) PIPE 42.7×3.5t (32A)',
-          length_m: pipe42_len / 1000.0,
-          weight_kg: pipe_weight_kg(pipe42_len, PIPE_42_OD, PIPE_42_T),
-          area_m2: pipe_paint_area_m2(pipe42_len, PIPE_42_OD),
-          count_6m: purchase_count_6m(pipe42_len),
+        elbow_42_90_qty = railing_totals['ELBOW_42_90'].to_i
+        elbow_42_45_qty = railing_totals['ELBOW_42_45'].to_i
+        elbow_19_90_qty = railing_totals['ELBOW_19_90'].to_i
+        elbow_19_45_qty = railing_totals['ELBOW_19_45'].to_i
+
+        rows.concat(
+          [
+            {
+              name: '상부난간 + 기둥',
+              spec: 'SPP(B) PIPE 42.7×3.5t (32A)',
+              length_m: pipe42_len / 1000.0,
+              weight_kg: pipe_weight_kg(pipe42_len, PIPE_42_OD, PIPE_42_T),
+              area_m2: pipe_paint_area_m2(pipe42_len, PIPE_42_OD),
+              count_6m: purchase_count_6m(pipe42_len),
+              qty: nil
+            },
+            {
+              name: '중간 + 하부난간',
+              spec: 'Ø19 Carbon Steel ROUND BAR',
+              length_m: pipe19_len / 1000.0,
+              weight_kg: round_bar_weight_kg(pipe19_len, PIPE_19_OD),
+              area_m2: pipe_paint_area_m2(pipe19_len, PIPE_19_OD),
+              count_6m: purchase_count_6m(pipe19_len),
+              qty: nil
+            },
+            {
+              name: '발끝막이판',
+              spec: 'Carbon Steel PL 100×6t',
+              length_m: toe_len / 1000.0,
+              weight_kg: plate_weight_kg(toe_len, TOE_BOARD_WIDTH_MM, TOE_BOARD_T_MM),
+              area_m2: plate_paint_area_m2(toe_len, TOE_BOARD_WIDTH_MM, TOE_BOARD_T_MM),
+              count_6m: purchase_count_6m(toe_len),
+              qty: nil
+            },
+            {
+              name: '엘보 90°',
+              spec: 'Ø42.7 SPP(B) 32A',
+              length_m: nil,
+              weight_kg: elbow_42_90_qty * ELBOW_WEIGHT_42_90,
+              area_m2: nil, count_6m: nil,
+              qty: elbow_42_90_qty
+            },
+            {
+              name: '엘보 45°',
+              spec: 'Ø42.7 SPP(B) 32A',
+              length_m: nil,
+              weight_kg: elbow_42_45_qty * ELBOW_WEIGHT_42_45,
+              area_m2: nil, count_6m: nil,
+              qty: elbow_42_45_qty
+            },
+            {
+              name: '엘보 90°',
+              spec: 'Ø19',
+              length_m: nil,
+              weight_kg: elbow_19_90_qty * ELBOW_WEIGHT_19_90,
+              area_m2: nil, count_6m: nil,
+              qty: elbow_19_90_qty
+            },
+            {
+              name: '엘보 45°',
+              spec: 'Ø19',
+              length_m: nil,
+              weight_kg: elbow_19_45_qty * ELBOW_WEIGHT_19_45,
+              area_m2: nil, count_6m: nil,
+              qty: elbow_19_45_qty
+            }
+          ]
+        )
+      end
+
+      ladder_rows.each_with_index do |ladder, index|
+        label = ladder_rows.length > 1 ? "고정 사다리 ##{index + 1}" : '고정 사다리'
+
+        rows << {
+          name: label,
+          spec: "전체높이 #{format_number(ladder[:height_mm], 0)}mm",
+          length_m: nil,
+          weight_kg: ladder[:weight_kg],
+          area_m2: nil, count_6m: nil,
           qty: nil
-        },
-        {
-          name: '중간 + 하부난간',
-          spec: 'Ø19 Carbon Steel ROUND BAR',
-          length_m: pipe19_len / 1000.0,
-          weight_kg: round_bar_weight_kg(pipe19_len, PIPE_19_OD),
-          area_m2: pipe_paint_area_m2(pipe19_len, PIPE_19_OD),
-          count_6m: purchase_count_6m(pipe19_len),
-          qty: nil
-        },
-        {
-          name: '발끝막이판',
-          spec: 'Carbon Steel PL 100×6t',
-          length_m: toe_len / 1000.0,
-          weight_kg: plate_weight_kg(toe_len, TOE_BOARD_WIDTH_MM, TOE_BOARD_T_MM),
-          area_m2: plate_paint_area_m2(toe_len, TOE_BOARD_WIDTH_MM, TOE_BOARD_T_MM),
-          count_6m: purchase_count_6m(toe_len),
-          qty: nil
-        },
-        {
-          name: '엘보 90°',
-          spec: 'Ø42.7 SPP(B) 32A',
-          length_m: nil,
-          weight_kg: elbow_42_90_qty * ELBOW_WEIGHT_42_90,
-          area_m2: nil, count_6m: nil,
-          qty: elbow_42_90_qty
-        },
-        {
-          name: '엘보 45°',
-          spec: 'Ø42.7 SPP(B) 32A',
-          length_m: nil,
-          weight_kg: elbow_42_45_qty * ELBOW_WEIGHT_42_45,
-          area_m2: nil, count_6m: nil,
-          qty: elbow_42_45_qty
-        },
-        {
-          name: '엘보 90°',
-          spec: 'Ø19',
-          length_m: nil,
-          weight_kg: elbow_19_90_qty * ELBOW_WEIGHT_19_90,
-          area_m2: nil, count_6m: nil,
-          qty: elbow_19_90_qty
-        },
-        {
-          name: '엘보 45°',
-          spec: 'Ø19',
-          length_m: nil,
-          weight_kg: elbow_19_45_qty * ELBOW_WEIGHT_19_45,
-          area_m2: nil, count_6m: nil,
-          qty: elbow_19_45_qty
         }
-      ]
+      end
+
+      if checker_count.positive?
+        rows << {
+          name: '체크플레이트',
+          spec: "Carbon Steel Checker Plate(은색) #{checker_count}개소",
+          length_m: nil,
+          weight_kg: checker_total_weight,
+          area_m2: nil, count_6m: nil,
+          qty: nil
+        }
+      end
+
+      rows
     end
 
     def export_quantity_csv
       result = gather_quantity_totals
 
       if result.nil?
-        UI.messagebox('물량을 산출할 FINAL_SAFETY_RAILING 그룹을 선택해 주세요.')
+        UI.messagebox('물량을 산출할 안전난간·고정 사다리·체크플레이트 그룹을 선택해 주세요.')
         return
       end
 
-      groups, totals, missing = result
+      groups, has_railing, railing_totals, ladder_rows, checker_total_weight, checker_count, missing = result
 
       if groups.length == missing.length
-        UI.messagebox('선택한 난간에 물량 데이터가 없습니다. 새 버전으로 생성한 난간을 선택해 주세요.')
+        UI.messagebox('선택한 항목에 물량 데이터가 없습니다. 새 버전으로 생성한 항목을 선택해 주세요.')
         return
       end
 
-      rows = build_quantity_rows(totals)
+      rows = build_quantity_rows(has_railing, railing_totals, ladder_rows, checker_total_weight, checker_count)
       total_length = rows.sum { |row| row[:length_m] || 0 }
       total_weight = rows.sum { |row| row[:weight_kg] || 0 }
       total_area   = rows.sum { |row| row[:area_m2] || 0 }
       total_qty    = rows.sum { |row| row[:qty] || 0 }
 
-      default_name = "안전난간_물량산출_#{Time.now.strftime('%Y%m%d_%H%M')}.csv"
-      path = UI.savepanel('안전난간 물량표 저장', nil, default_name)
+      default_name = "물량산출_#{Time.now.strftime('%Y%m%d_%H%M')}.csv"
+      path = UI.savepanel('물량표 저장', nil, default_name)
       return unless path
       path += '.csv' unless File.extname(path).downcase == '.csv'
 
@@ -441,9 +618,9 @@ module HyeRyeonTools
       File.open(path, 'wb') do |file|
         file.write("\xEF\xBB\xBF")
         csv = CSV.new(file, col_sep: ',', row_sep: "\r\n")
-        csv << ['안전난간 물량 산출표']
-        csv << ['선택 난간 수', groups.length - missing.length]
-        csv << ['재질', 'SPP(B) / Carbon Steel']
+        csv << ['물량 산출표']
+        csv << ['선택 항목 수', groups.length - missing.length]
+        csv << ['재질', 'SPP(B) / Carbon Steel (체크플레이트는 은색 도장)']
         csv << []
         csv << ['구분', '규격', '길이 (m)', '무게 (kg)', '표면적 (m²)', '6m 구매본수', '수량 (EA)']
 
@@ -473,7 +650,7 @@ module HyeRyeonTools
       end
 
       if missing.any?
-        UI.messagebox("CSV 저장 완료. 단, 선택한 난간 중 #{missing.length}개는 물량 데이터가 없어 제외되었습니다.\n\n#{path}")
+        UI.messagebox("CSV 저장 완료. 단, 선택한 항목 중 #{missing.length}개는 물량 데이터가 없어 제외되었습니다.\n\n#{path}")
       else
         UI.messagebox("CSV 저장 완료!\nExcel에서 바로 열 수 있습니다.\n\n#{path}")
       end
@@ -2509,6 +2686,26 @@ end
           )
         end
 
+        # 안전난간과 동일한 도장(노랑 RGB 255,204,0)
+        group.material = railing_paint_material(model)
+
+        weight_kg = ladder_total_weight_kg(
+          width.to_mm,
+          platform_height.to_mm,
+          total_height.to_mm,
+          rung_spacing.to_mm,
+          bracket_spacing.to_mm,
+          has_cage,
+          cage_start.to_mm,
+          total_height.to_mm,
+          cage_frame_spacing.to_mm
+        )
+
+        group.set_attribute(BOM_DICTIONARY, 'TYPE', 'LADDER')
+        group.set_attribute(BOM_DICTIONARY, 'VERSION', 1)
+        group.set_attribute(BOM_DICTIONARY, 'TOTAL_HEIGHT_MM', total_height.to_mm)
+        group.set_attribute(BOM_DICTIONARY, 'WEIGHT_KG', weight_kg)
+
         model.commit_operation
 
         model.selection.clear
@@ -2532,7 +2729,8 @@ end
           "#{(platform_height / rung_spacing).floor}개\n" \
           "벽 브라켓(@#{format_number(bracket_spacing_mm, 0)}mm, " \
           "최하부 #{format_number(LADDER_LOWEST_BRACKET_HEIGHT.to_mm, 0)}mm부터)\n" \
-          "Safety Cage: #{cage_text}"
+          "Safety Cage: #{cage_text}\n" \
+          "중량(물량 산출용): #{format_number(weight_kg, 2)} kg"
         )
 
         true
@@ -2561,6 +2759,28 @@ end
       material = model.materials[RAIL_MATERIAL_NAME]
       material ||= model.materials.add(RAIL_MATERIAL_NAME)
       material.color = Sketchup::Color.new(*RAIL_PAINT_COLOR)
+      material
+    end
+
+    # =========================================================
+    # 체크 플레이트 재질 (은색 + 무늬 텍스처)
+    #
+    # 텍스처 파일 로드에 실패하면 은색 단색으로 대체한다.
+    # =========================================================
+
+    def checker_plate_paint_material(model)
+      material = model.materials[CHECKER_PLATE_MATERIAL_NAME]
+      return material if material
+
+      material = model.materials.add(CHECKER_PLATE_MATERIAL_NAME)
+
+      begin
+        material.texture = checker_plate_texture_path
+        material.texture.width = CHECKER_PLATE_TEXTURE_TILE_SIZE
+      rescue StandardError
+        material.color = Sketchup::Color.new(*CHECKER_PLATE_COLOR)
+      end
+
       material
     end
 
@@ -2754,6 +2974,141 @@ end
     end
 
     # =========================================================
+    # 체크 플레이트(무늬 강판) 생성
+    #
+    # 선택한 평면(Face) 1개를 기준으로, 그 면의 가장 긴 변 방향을
+    # 기준 축으로 삼아 외곽 꼭짓점들을 투영한 바운딩 사각형을 구하고
+    # (다각형이어도 전체 크기에 맞는 사각형으로 간략화), 두께만큼
+    # 면의 법선 반대 방향(면이 윗면이 되는 방향)으로 돌출시킨
+    # 육면체 하나로 생성한다.
+    # =========================================================
+
+    def create_checker_plate_with_params(thickness_mm)
+      model = Sketchup.active_model
+
+      selected_faces = model.selection.grep(Sketchup::Face)
+
+      if selected_faces.length != 1
+        UI.messagebox('체크플레이트를 적용할 평면(Face)을 1개만 선택해 주세요.')
+        return false
+      end
+
+      unit_weight = CHECKER_PLATE_UNIT_WEIGHT[thickness_mm]
+
+      unless unit_weight
+        UI.messagebox('지원하지 않는 두께입니다. (3.2 / 4.5 / 6.0 / 8.0mm 중에서 선택해 주세요.)')
+        return false
+      end
+
+      face = selected_faces.first
+
+      normal = face.normal.clone
+
+      if normal.length < TOLERANCE
+        UI.messagebox('선택한 면의 법선(방향)을 계산할 수 없습니다.')
+        return false
+      end
+
+      normal.normalize!
+
+      longest_edge = face.outer_loop.edges.max_by(&:length)
+      u_axis = unit_vector(longest_edge.start.position, longest_edge.end.position)
+
+      if u_axis.nil?
+        UI.messagebox('선택한 면의 가장자리 방향을 계산할 수 없습니다.')
+        return false
+      end
+
+      v_axis = normal.cross(u_axis)
+
+      if v_axis.length < TOLERANCE
+        UI.messagebox('선택한 면이 올바른 평면이 아닙니다.')
+        return false
+      end
+
+      v_axis.normalize!
+
+      origin = face.vertices.first.position
+
+      us = []
+      vs = []
+
+      face.outer_loop.vertices.each do |vertex|
+        rel = vertex.position - origin
+        us << rel.dot(u_axis)
+        vs << rel.dot(v_axis)
+      end
+
+      u_min = us.min
+      v_min = vs.min
+      width = us.max - u_min
+      depth = vs.max - v_min
+
+      if width < TOLERANCE || depth < TOLERANCE
+        UI.messagebox('선택한 면의 크기를 계산할 수 없습니다.')
+        return false
+      end
+
+      model.start_operation('체크플레이트 생성', true)
+
+      begin
+        corner = offset_along(offset_along(origin, u_axis, u_min), v_axis, v_min)
+        center = offset_along(offset_along(corner, u_axis, width / 2.0), v_axis, depth / 2.0)
+
+        group = model.active_entities.add_group
+        group.name = CHECKER_PLATE_GROUP_NAME
+
+        entities = group.entities
+
+        create_rect_beam(
+          entities,
+          center,
+          scaled_vector(normal, -thickness_mm.mm),
+          u_axis,
+          width,
+          v_axis,
+          depth
+        )
+
+        group.material = checker_plate_paint_material(model)
+
+        area_m2 = (width.to_mm / 1000.0) * (depth.to_mm / 1000.0)
+        weight_kg = area_m2 * unit_weight
+
+        group.set_attribute(BOM_DICTIONARY, 'TYPE', 'CHECKER_PLATE')
+        group.set_attribute(BOM_DICTIONARY, 'VERSION', 1)
+        group.set_attribute(BOM_DICTIONARY, 'THICKNESS_MM', thickness_mm)
+        group.set_attribute(BOM_DICTIONARY, 'AREA_M2', area_m2)
+        group.set_attribute(BOM_DICTIONARY, 'WEIGHT_KG', weight_kg)
+
+        model.commit_operation
+
+        model.selection.clear
+        model.selection.add(group)
+        model.active_view.zoom(group)
+
+        UI.messagebox(
+          "체크플레이트 생성 완료\n\n" \
+          "크기: #{format_number(width.to_mm, 0)} x #{format_number(depth.to_mm, 0)} mm\n" \
+          "두께: #{format_number(thickness_mm, 1)}mm (단중 #{format_number(unit_weight, 2)} kg/m²)\n" \
+          "중량(물량 산출용): #{format_number(weight_kg, 2)} kg"
+        )
+
+        true
+      rescue StandardError => error
+        model.abort_operation
+
+        UI.messagebox(
+          "체크플레이트 생성 중 오류가 발생했습니다.\n\n#{error.message}"
+        )
+
+        puts error.full_message
+
+        false
+      end
+    end
+
+    # =========================================================
     # 도구모음 아이콘 (노란색 핸드레일)
     #
     # PNG를 소스에 base64로 내장해 별도 이미지 파일 없이도
@@ -2775,6 +3130,245 @@ end
 
         File.open(path, 'wb') do |file|
           file.write(Base64.decode64(ICON_PNG_BASE64))
+        end
+
+        path
+      end
+    end
+
+    # =========================================================
+    # 체크 플레이트(무늬 강판) 텍스처
+    #
+    # 제조사 사양 사진을 리사이즈·압축해 PNG 아이콘과 같은 방식으로
+    # 소스에 base64로 내장한다 (rb 파일 하나만으로 배포 가능).
+    # =========================================================
+
+    CHECKER_PLATE_TEXTURE_JPEG_BASE64 =
+      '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' \
+      'B//Z'.freeze
+
+    def checker_plate_texture_path
+      @checker_plate_texture_path ||= begin
+        dir = File.join(Sketchup.temp_dir, 'HyeRyeonTools_SafetyHandrail')
+        Dir.mkdir(dir) unless Dir.exist?(dir)
+
+        path = File.join(dir, 'checker_plate_texture.jpg')
+
+        File.open(path, 'wb') do |file|
+          file.write(Base64.decode64(CHECKER_PLATE_TEXTURE_JPEG_BASE64))
         end
 
         path
@@ -2961,6 +3555,16 @@ end
       SVG
     end
 
+    def checker_plate_svg(size = 34)
+      <<~SVG
+        <svg width="#{size}" height="#{size}" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+          <rect x="6" y="6" width="52" height="52" rx="4" fill="#b0b8bf" stroke="#5a6570" stroke-width="3"/>
+          <path d="M6 20 L20 6 M6 34 L34 6 M6 48 L48 6 M6 58 L58 6 M20 58 L58 20 M34 58 L58 34 M48 58 L58 48"
+            stroke="#5a6570" stroke-width="2" fill="none"/>
+        </svg>
+      SVG
+    end
+
     def dialog
       return @dialog if @dialog
 
@@ -2980,6 +3584,8 @@ end
           show_create_panel
         when 'ladder'
           show_ladder_panel
+        when 'checker_plate'
+          show_checker_plate_panel
         when 'quantity'
           show_quantity_panel
         end
@@ -2995,6 +3601,10 @@ end
 
       @dialog.add_action_callback('submit_ladder') do |_context, payload|
         handle_submit_ladder(payload)
+      end
+
+      @dialog.add_action_callback('submit_checker_plate') do |_context, payload|
+        handle_submit_checker_plate(payload)
       end
 
       @dialog.add_action_callback('export_csv') do |_context, _param|
@@ -3038,11 +3648,18 @@ end
                 <span class="desc">선택한 기준선 위치에 높이 조절 가능한 고정 사다리를 생성합니다</span>
               </span>
             </button>
+            <button type="button" class="menu-btn create" onclick="window.location='skp:menu_action@checker_plate'">
+              #{checker_plate_svg(36)}
+              <span>
+                <span class="label">체크 플레이트 생성</span>
+                <span class="desc">선택한 평면 크기에 맞는 체크 플레이트(무늬 강판)를 생성합니다</span>
+              </span>
+            </button>
             <button type="button" class="menu-btn quantity" onclick="window.location='skp:menu_action@quantity'">
               #{quantity_svg(36)}
               <span>
                 <span class="label">물량 산출</span>
-                <span class="desc">선택한 난간의 물량표를 산출합니다</span>
+                <span class="desc">선택한 난간/사다리/체크플레이트의 물량표를 산출합니다</span>
               </span>
             </button>
           </div>
@@ -3224,6 +3841,53 @@ end
       HTML
     end
 
+    def checker_plate_panel_html(default_thickness)
+      <<~HTML
+        <!doctype html>
+        <html lang="ko">
+        <head>
+          <meta charset="UTF-8">
+          <style>#{THEME_STYLE}</style>
+        </head>
+        <body>
+          <div class="header">
+            #{checker_plate_svg(30)}
+            <h1>체크 플레이트 생성</h1>
+          </div>
+          <div class="body">
+            <div class="note">
+              체크플레이트를 적용할 평면(Face) 1개를 선택한 후 생성해 주세요.<br>
+              선택한 면의 가로·세로 크기에 맞춰 두께만큼 돌출된 사각 판
+              (육면체)이 생성되며, 면이 다각형이어도 전체 크기에 맞는
+              사각형으로 간략화됩니다.
+            </div>
+
+            <label for="thickness">두께</label>
+            <select id="thickness">
+              <option value="3.2" #{default_thickness == 3.2 ? 'selected' : ''}>3.2T (단중 26.79 kg/m&sup2;)</option>
+              <option value="4.5" #{default_thickness == 4.5 ? 'selected' : ''}>4.5T (단중 37.00 kg/m&sup2;)</option>
+              <option value="6.0" #{default_thickness == 6.0 ? 'selected' : ''}>6.0T (단중 48.77 kg/m&sup2;)</option>
+              <option value="8.0" #{default_thickness == 8.0 ? 'selected' : ''}>8.0T (단중 64.47 kg/m&sup2;)</option>
+            </select>
+            <div class="hint">단중(kg/m&sup2;)은 무늬(다이아몬드 엠보싱) 포함 제조사 사양표 실측값입니다.</div>
+
+            <div class="actions">
+              <button type="button" class="secondary" onclick="window.location='skp:back_to_menu@'">뒤로</button>
+              <button type="button" class="primary" onclick="submitCheckerPlate()">체크플레이트 생성</button>
+            </div>
+          </div>
+          <script>
+            function submitCheckerPlate() {
+              var t = parseFloat(document.getElementById('thickness').value);
+              var payload = encodeURIComponent(JSON.stringify({thickness: t}));
+              window.location = 'skp:submit_checker_plate@' + payload;
+            }
+          </script>
+        </body>
+        </html>
+      HTML
+    end
+
     def quantity_panel_html(selected_count, rows)
       total_length = rows.sum { |row| row[:length_m] || 0 }
       total_weight = rows.sum { |row| row[:weight_kg] || 0 }
@@ -3259,7 +3923,7 @@ end
           </div>
           <div class="body">
             <div class="note">
-              선택 난간: #{selected_count}개 / 재질: SPP(B) / Carbon Steel &middot;
+              선택 항목: #{selected_count}개 / 재질: SPP(B) / Carbon Steel &middot;
               6m 구매수량은 총길이÷6m 올림값이며 절단 최적화 및 로스는 반영하지 않음
             </div>
             <table>
@@ -3316,26 +3980,32 @@ end
       dialog.show
     end
 
+    def show_checker_plate_panel
+      dialog.set_size(420, 420)
+      dialog.set_html(checker_plate_panel_html(CHECKER_PLATE_DEFAULT_THICKNESS))
+      dialog.show
+    end
+
     def show_quantity_panel
       result = gather_quantity_totals
 
       if result.nil?
-        UI.messagebox('물량을 산출할 FINAL_SAFETY_RAILING 그룹을 선택해 주세요.')
+        UI.messagebox('물량을 산출할 안전난간·고정 사다리·체크플레이트 그룹을 선택해 주세요.')
         return
       end
 
-      groups, totals, missing = result
+      groups, has_railing, railing_totals, ladder_rows, checker_total_weight, checker_count, missing = result
 
       if missing.any?
         UI.messagebox(
-          "선택한 난간 중 #{missing.length}개는 물량 데이터가 없습니다.\n" \
-          "이 파일의 새 버전으로 다시 생성한 난간만 정확히 산출할 수 있습니다."
+          "선택한 항목 중 #{missing.length}개는 물량 데이터가 없습니다.\n" \
+          "이 파일의 새 버전으로 다시 생성한 항목만 정확히 산출할 수 있습니다."
         )
       end
 
       return if groups.length == missing.length
 
-      rows = build_quantity_rows(totals)
+      rows = build_quantity_rows(has_railing, railing_totals, ladder_rows, checker_total_weight, checker_count)
 
       dialog.set_size(980, 580)
       dialog.set_html(quantity_panel_html(groups.length - missing.length, rows))
@@ -3369,6 +4039,16 @@ end
         data['cageFrameSpacing'].to_f,
         data['reverse'] == true
       )
+
+      show_main_menu if success
+    rescue StandardError => error
+      UI.messagebox("입력값을 처리하는 중 오류가 발생했습니다.\n\n#{error.message}")
+    end
+
+    def handle_submit_checker_plate(payload)
+      data = JSON.parse(payload)
+
+      success = create_checker_plate_with_params(data['thickness'].to_f)
 
       show_main_menu if success
     rescue StandardError => error

@@ -115,9 +115,6 @@ module HyeRyeonTools
 
     LADDER_TOP_HANDLE_HEIGHT = 900.mm # 상부 손잡이 연장 높이 (기둥만 연장, 발판 없음)
 
-    LADDER_TOP_PLATFORM_DEPTH     = 400.mm # 상부 보조 발판 돌출 길이(개략)
-    LADDER_TOP_PLATFORM_THICKNESS = 6.mm   # 상부 보조 발판: 6t 평판
-
     LADDER_FOOT_PLATE_SIZE      = 120.mm # 하부 기둥 밑판(개략)
     LADDER_FOOT_PLATE_THICKNESS = 6.mm
 
@@ -337,13 +334,6 @@ module HyeRyeonTools
         LADDER_WALL_OFFSET.to_mm,
         LADDER_BRACKET_SIZE.to_mm,
         LADDER_BRACKET_SIZE.to_mm
-      )
-
-      # 상부 보조 발판(6t 평판)
-      weight += plate_weight_kg(
-        width_mm,
-        LADDER_TOP_PLATFORM_DEPTH.to_mm,
-        LADDER_TOP_PLATFORM_THICKNESS.to_mm
       )
 
       if has_cage && (cage_end_mm - cage_start_mm > tol)
@@ -2339,31 +2329,6 @@ end
     end
 
     # =========================================================
-    # 상부 보조 발판(6t 평판으로 간략화). 윗면이 설치 높이(H)에
-    # 오도록, 사다리 기준면에서 전방으로 LADDER_TOP_PLATFORM_DEPTH
-    # 만큼 돌출시킨다.
-    # =========================================================
-
-    def create_ladder_top_platform(entities, base_point, side_vec, front_vec, width, platform_height)
-      base_at_height = base_point.offset(
-        Z_AXIS,
-        platform_height - LADDER_TOP_PLATFORM_THICKNESS
-      )
-
-      center = offset_along(base_at_height, front_vec, LADDER_TOP_PLATFORM_DEPTH / 2.0)
-
-      create_rect_beam(
-        entities,
-        center,
-        Geom::Vector3d.new(0, 0, LADDER_TOP_PLATFORM_THICKNESS),
-        side_vec,
-        width,
-        front_vec,
-        LADDER_TOP_PLATFORM_DEPTH
-      )
-    end
-
-    # =========================================================
     # Safety Cage(등받이울) — U자형 평면
     #
     # 평면 경로: (side=-R, front=0) → (side=-R, front=STRAIGHT)
@@ -2438,9 +2403,12 @@ end
       exact_b = arc_edges.first.start.position
       exact_c = arc_edges.last.end.position
 
-      path_edges = entities.add_line(point_a, exact_b)
-      path_edges += arc_edges
-      path_edges += entities.add_line(exact_c, point_d)
+      # entities.add_line(point1, point2)는 Edge 하나를 반환한다
+      # (배열이 아님). add_arc처럼 Array<Edge>를 돌려주는 메서드와
+      # 섞어 쓰려면 직접 배열로 감싸야 한다.
+      path_edges = [entities.add_line(point_a, exact_b)]
+      path_edges.concat(arc_edges)
+      path_edges << entities.add_line(exact_c, point_d)
 
       tangent = exact_b - point_a
 
@@ -2601,6 +2569,21 @@ end
         return false
       end
 
+      if cage_enabled
+        ladder_total_height_mm = height_mm + LADDER_TOP_HANDLE_HEIGHT.to_mm
+
+        if ladder_total_height_mm <= cage_start_height_mm + TOLERANCE.to_mm
+          UI.messagebox(
+            "사다리 전체 높이(#{format_number(ladder_total_height_mm, 0)}mm)가 " \
+            "Safety Cage 시작 높이(#{format_number(cage_start_height_mm, 0)}mm) 이하라서 " \
+            "Safety Cage를 설치할 수 없습니다.\n" \
+            '사다리 설치 높이를 높이거나 Safety Cage 시작 높이를 낮춰 주세요.'
+          )
+
+          return false
+        end
+      end
+
       @front_side_sign = reverse_checked ? -1 : 1
 
       edge = selected_edges.first
@@ -2645,7 +2628,8 @@ end
       platform_height = height_mm.mm
       total_height = platform_height + LADDER_TOP_HANDLE_HEIGHT
 
-      has_cage = cage_enabled && (cage_start < total_height - TOLERANCE)
+      # cage_enabled일 때 cage_start < total_height는 위에서 이미 검증됨
+      has_cage = cage_enabled
 
       model.start_operation(
         '고정 사다리 생성',
@@ -2671,8 +2655,6 @@ end
           bracket_spacing,
           LADDER_LOWEST_BRACKET_HEIGHT
         )
-
-        create_ladder_top_platform(entities, base_point, side_vec, front_vec, width, platform_height)
 
         if has_cage
           create_ladder_cage(

@@ -77,48 +77,60 @@ module HyeRyeonTools
 
     # =========================================================
     # 고정 사다리 (FIXED LADDER) 치수
-    # 도면 CODE NO. S02_1 기준
+    # 사내 표준도면(S02_1) + 사용자 지정 스펙 기준
     #
-    # 높이 조절 가능: 전체 높이(mm)를 입력하면 디딤대(RUNG) 개수,
-    # 등받이울(CAGE) 설치 여부, 브라켓 개수가 모두 자동으로
-    # 다시 계산된다.
+    # 플랜트 배치/간섭 검토용 간략 형상이다. 볼트·너트·앵커·
+    # 용접부는 모두 생략하고, 부재는 사각 단면(또는 환봉)으로
+    # 단순화한다.
     #
-    # Note 1. 고정사다리의 기울기는 90°이하로 함 (본 도구는 수직 90°로 생성)
-    # Note 2. 사다리 기둥의 높이가 7m 이상일 경우, 높이가 2.5m 되는
-    #         지점부터 등받이울을 설치한다.
+    # H(사다리 설치 높이) = 바닥 ~ 상부 도착 Platform 높이
+    # 전체 사다리 높이 = H + LADDER_TOP_HANDLE_HEIGHT(900)
+    #
+    # 아래 "사용자 입력값"은 대화상자에서 조정 가능하며, 나머지는
+    # 고정 치수다.
     # =========================================================
 
     LADDER_GROUP_NAME = 'FINAL_FIXED_LADDER'.freeze
 
-    LADDER_RUNG_DIAMETER = 19.mm   # RB-ø19 (디딤대, 환봉)
-    LADDER_RUNG_SPACING  = 300.mm  # RB-ø19 @300
+    # ---- 사용자 입력값 기본값 ----
+    LADDER_DEFAULT_HEIGHT              = 3000.mm # H (설치 높이)
+    LADDER_DEFAULT_WIDTH               = 400.mm  # 사다리 폭
+    LADDER_DEFAULT_RUNG_SPACING        = 300.mm  # 발판 간격
+    LADDER_DEFAULT_BRACKET_SPACING     = 2000.mm # 브라켓 간격
+    LADDER_DEFAULT_CAGE_START_HEIGHT   = 2500.mm # Safety Cage 시작 높이
+    LADDER_DEFAULT_CAGE_FRAME_SPACING  = 1500.mm # Safety Cage 수평 프레임 간격
 
-    LADDER_WIDTH          = 400.mm # 양 레일 중심간 거리
-    LADDER_RAIL_WIDTH      = 50.mm  # FB-50x6 (레일, 평철)
-    LADDER_RAIL_THICKNESS  = 6.mm
+    # 사다리 기둥(전체) 높이가 이 값 이상이면 Safety Cage를
+    # 기본값으로 체크해 준다 (사용자가 체크박스로 변경 가능).
+    LADDER_CAGE_AUTO_TRIGGER_HEIGHT = 7000.mm
 
-    # 등받이울(안전 케이지) 설치 기준
-    LADDER_CAGE_TRIGGER_HEIGHT = 7000.mm # 전체 높이 7m 이상이면 설치
-    LADDER_CAGE_START_HEIGHT   = 2500.mm # 높이 2.5m 지점부터 시작
-    LADDER_CAGE_TOP_CLEARANCE  = 900.mm  # 최상단 손잡이 루프 구간은 제외
+    # ---- 고정 치수 ----
+    LADDER_RUNG_DIAMETER = 19.mm   # 발판: ROUND BAR Ø19
 
-    LADDER_CAGE_WIDTH            = 600.mm # 등받이울 폭 (RB-ø16 D형 후프)
-    LADDER_CAGE_HOOP_DIAMETER    = 16.mm   # RB-ø16
-    LADDER_CAGE_HOOP_SPACING     = 500.mm  # RB-ø16 @500
-    LADDER_CAGE_STANCHION_DIAMETER = 19.mm # RB-ø19 (세로 보강대)
-    LADDER_CAGE_STANCHION_SPACING  = 300.mm # RB-ø19 @300 (후프 둘레 간격)
+    LADDER_POST_SIZE      = 50.mm  # 수직 기둥: L-50x50x6t → 50x50 사각 단면으로 간략화
+    LADDER_WALL_OFFSET    = 300.mm # 벽면과 사다리 사이 이격거리
 
-    LADDER_BRACKET_SPACING      = 2000.mm # 사다리 구간 BRACKET @ 2000
-    LADDER_CAGE_BRACKET_SPACING = 1500.mm # 등받이울 구간 BRACKET @ 1500
-    LADDER_BRACKET_WIDTH        = 50.mm   # L-50x50x6t
-    LADDER_BRACKET_THICKNESS    = 6.mm
-    LADDER_BRACKET_PROJECTION   = 100.mm  # 벽 → 레일/후프 방향 투영 길이(개략)
+    LADDER_BRACKET_SIZE      = 50.mm # 고정 브라켓: L-50x50x6t → 50x50 사각 단면으로 간략화
+    LADDER_LOWEST_BRACKET_HEIGHT = 500.mm # 최하부 브라켓 설치 높이
 
-    LADDER_BASE_PLATE_SIZE      = 300.mm  # 하부 고정 PL (개략)
-    LADDER_BASE_PLATE_THICKNESS = 6.mm
+    LADDER_TOP_HANDLE_HEIGHT = 900.mm # 상부 손잡이 연장 높이 (기둥만 연장, 발판 없음)
 
-    LADDER_TOP_LOOP_HEIGHT      = 900.mm  # 최상단 손잡이 루프 돌출 높이
-    LADDER_TOP_LOOP_BAR_DIAMETER = 25.mm  # 손잡이 루프 환봉 지름(개략)
+    LADDER_TOP_PLATFORM_DEPTH     = 400.mm # 상부 보조 발판 돌출 길이(개략)
+    LADDER_TOP_PLATFORM_THICKNESS = 6.mm   # 상부 보조 발판: 6t 평판
+
+    LADDER_FOOT_PLATE_SIZE      = 120.mm # 하부 기둥 밑판(개략)
+    LADDER_FOOT_PLATE_THICKNESS = 6.mm
+
+    # ---- Safety Cage(등받이울) ----
+    # 평면 형상: 직선부 300(기둥에서 전방으로) + 반원부 R300의 U자형
+    # (전체 폭 600 x 전체 깊이 600, 벽 쪽은 개방)
+    LADDER_CAGE_STRAIGHT = 300.mm
+    LADDER_CAGE_RADIUS   = 300.mm
+
+    LADDER_CAGE_FRAME_HEIGHT    = 50.mm # 수평 프레임: FB-50x6t
+    LADDER_CAGE_FRAME_THICKNESS = 6.mm
+    LADDER_CAGE_STANCHION_DIAMETER = 16.mm # 수직 부재: ROUND BAR Ø16
+    LADDER_CAGE_STANCHION_SPACING  = 300.mm # 수직 부재 배치 간격(개략, A-SECTION 참고)
 
     # =========================================================
     # 전체 높이에 따른 중앙 난간대 자동 계산
@@ -1978,9 +1990,10 @@ end
     # (front_vector로 계산한 전방이 사다리가 벽에서 투영되는
     # 방향이며, '방향 반전' 체크박스로 반전할 수 있다.)
     #
-    # 높이(mm)만 입력하면 디딤대 개수·등받이울 설치 여부·
-    # 브라켓 개수가 모두 자동으로 다시 계산되어 높이 조절이
-    # 가능하다.
+    # 설치 높이(H)·사다리 폭·발판 간격·브라켓 간격·Safety Cage
+    # 설치 여부 및 관련 치수를 모두 사용자가 입력하며, 값이
+    # 바뀌면 부재를 Scale하지 않고 모든 개수(발판·브라켓·Safety
+    # Cage 프레임/수직재)를 다시 계산해 생성한다.
     # =========================================================
 
     def scaled_vector(vector, scalar)
@@ -1991,97 +2004,112 @@ end
       )
     end
 
-    # 수평면 위에 side_axis(폭) x front_axis(두께) 크기의 사각
-    # 단면을 만들어 Z축으로 height만큼 돌출시킨다.
-    def create_rect_bar(
+    # move_point는 음수 거리를 허용하지 않으므로(Vector3d#length=
+    # 가 음수를 거부) 축 방향 기준으로 음수/양수 거리를 모두
+    # 다룰 수 있도록 감싼 헬퍼.
+    def offset_along(point, axis_vec, signed_distance)
+      return point if signed_distance.abs < TOLERANCE
+
+      if signed_distance > 0
+        move_point(point, axis_vec, signed_distance)
+      else
+        reversed = axis_vec.clone
+        reversed.reverse!
+        move_point(point, reversed, -signed_distance)
+      end
+    end
+
+    # direction_vector 방향으로 axis_a(크기 size_a) x axis_b(크기
+    # size_b) 사각 단면을 만들어 direction_vector 길이만큼
+    # 돌출시킨다. (사다리 기둥·브라켓·발판·플레이트 공용 헬퍼)
+    def create_rect_beam(
       entities,
-      base_point,
-      side_axis,
-      front_axis,
-      width,
-      thickness,
-      height
+      start_point,
+      direction_vector,
+      axis_a,
+      size_a,
+      axis_b,
+      size_b
     )
-      return if height.abs < TOLERANCE
+      length = direction_vector.length
 
-      side_half = scaled_vector(side_axis, width / 2.0)
-      front_half = scaled_vector(front_axis, thickness / 2.0)
+      return if length < TOLERANCE
 
-      p1 = base_point + side_half + front_half
-      p2 = base_point - side_half + front_half
-      p3 = base_point - side_half - front_half
-      p4 = base_point + side_half - front_half
+      half_a = scaled_vector(axis_a, size_a / 2.0)
+      half_b = scaled_vector(axis_b, size_b / 2.0)
+
+      p1 = start_point + half_a + half_b
+      p2 = start_point - half_a + half_b
+      p3 = start_point - half_a - half_b
+      p4 = start_point + half_a - half_b
 
       face = entities.add_face(p1, p2, p3, p4)
 
       return unless face
 
-      face.reverse! if face.normal.dot(Z_AXIS) < 0
-      face.pushpull(height)
+      face.reverse! if face.normal.dot(direction_vector) < 0
+      face.pushpull(length)
     end
 
-    def ladder_needs_cage?(height)
-      height >= LADDER_CAGE_TRIGGER_HEIGHT
+    # 사다리 전체 높이(H+900)가 이 값 이상이면 Safety Cage를
+    # 기본 체크 상태로 보여준다 (사용자가 체크박스로 변경 가능).
+    def ladder_cage_default?(height_mm)
+      (height_mm.to_f + LADDER_TOP_HANDLE_HEIGHT.to_mm) >= LADDER_CAGE_AUTO_TRIGGER_HEIGHT.to_mm
     end
 
-    def create_ladder_base_plate(entities, base_point, side_vec, front_vec)
-      create_rect_bar(
+    # =========================================================
+    # 수직 기둥(L-50x50x6t → 사각 단면 간략화) + 하부 베이스 플레이트
+    # =========================================================
+
+    def create_ladder_foot_plate(entities, point, side_vec, front_vec)
+      create_rect_beam(
         entities,
-        base_point,
+        point,
+        Geom::Vector3d.new(0, 0, LADDER_FOOT_PLATE_THICKNESS),
         side_vec,
+        LADDER_FOOT_PLATE_SIZE,
         front_vec,
-        LADDER_BASE_PLATE_SIZE,
-        LADDER_BASE_PLATE_SIZE,
-        LADDER_BASE_PLATE_THICKNESS
+        LADDER_FOOT_PLATE_SIZE
       )
     end
 
-    # 레일(FB-50x6) 2본. 두께(6mm)는 side 방향, 폭(50mm)은 front
-    # 방향으로 두어 디딤대가 붙는 안쪽 면이 side 방향을 향하게 한다.
-    def create_ladder_rails(entities, base_point, side_vec, front_vec, height)
-      side_reverse = side_vec.clone
-      side_reverse.reverse!
+    def create_ladder_post(entities, point, side_vec, front_vec, total_height)
+      create_rect_beam(
+        entities,
+        point,
+        Geom::Vector3d.new(0, 0, total_height),
+        side_vec,
+        LADDER_POST_SIZE,
+        front_vec,
+        LADDER_POST_SIZE
+      )
+    end
 
-      [side_vec, side_reverse].each do |axis|
-        rail_point = move_point(
-          base_point,
-          axis,
-          LADDER_WIDTH / 2.0
-        )
+    def create_ladder_posts(entities, base_point, side_vec, front_vec, width, total_height)
+      [width / 2.0, -(width / 2.0)].each do |offset|
+        post_point = offset_along(base_point, side_vec, offset)
 
-        create_rect_bar(
-          entities,
-          rail_point,
-          front_vec,
-          side_vec,
-          LADDER_RAIL_WIDTH,
-          LADDER_RAIL_THICKNESS,
-          height
-        )
+        create_ladder_foot_plate(entities, post_point, side_vec, front_vec)
+        create_ladder_post(entities, post_point, side_vec, front_vec, total_height)
       end
     end
 
-    # 디딤대(RB-ø19) @300mm
-    def create_ladder_rungs(entities, base_point, side_vec, height)
-      side_reverse = side_vec.clone
-      side_reverse.reverse!
+    # =========================================================
+    # 발판(ROUND BAR ø19) @rung_spacing
+    #
+    # 상부 Platform(높이 H) 위의 손잡이 구간에는 생성하지 않는다.
+    # =========================================================
 
-      rung_count = (height / LADDER_RUNG_SPACING).floor
+    def create_ladder_rungs(entities, base_point, side_vec, width, platform_height, rung_spacing)
+      return if rung_spacing < TOLERANCE
+
+      rung_count = (platform_height / rung_spacing).floor
 
       (1..rung_count).each do |index|
-        z = index * LADDER_RUNG_SPACING
+        z = index * rung_spacing
 
-        rung_start = move_point(
-          base_point,
-          side_vec,
-          LADDER_WIDTH / 2.0
-        ).offset(Z_AXIS, z)
-
-        rung_end = move_point(
-          base_point,
-          side_reverse,
-          LADDER_WIDTH / 2.0
-        ).offset(Z_AXIS, z)
+        rung_start = offset_along(base_point, side_vec, width / 2.0).offset(Z_AXIS, z)
+        rung_end = offset_along(base_point, side_vec, -(width / 2.0)).offset(Z_AXIS, z)
 
         create_pipe(
           entities,
@@ -2092,160 +2120,194 @@ end
       end
     end
 
-    # 벽 브라켓(L-50x50x6t, 개략 판재로 표현). 등받이울 구간은
-    # 등받이울 자체 브라켓(@1500mm)이 있으므로 그 구간 아래까지만
-    # @2000mm 간격으로 설치한다.
-    def create_ladder_bracket(entities, base_point, side_vec, front_vec, z)
-      point_at_height = base_point.offset(Z_AXIS, z)
+    # =========================================================
+    # 벽 고정 브라켓(L-50x50x6t → 사각 단면 간략화) @bracket_spacing
+    # 최하부 LADDER_LOWEST_BRACKET_HEIGHT부터 전체 높이까지 설치
+    # =========================================================
 
-      reverse_front = front_vec.clone
-      reverse_front.reverse!
+    def create_ladder_bracket_pair(entities, base_point, side_vec, front_vec, width, z)
+      [width / 2.0, -(width / 2.0)].each do |offset|
+        post_point = offset_along(base_point, side_vec, offset).offset(Z_AXIS, z)
 
-      bracket_center = move_point(
-        point_at_height,
-        reverse_front,
-        LADDER_BRACKET_PROJECTION / 2.0
-      )
-
-      create_rect_bar(
-        entities,
-        bracket_center,
-        side_vec,
-        front_vec,
-        LADDER_WIDTH,
-        LADDER_BRACKET_PROJECTION,
-        LADDER_BRACKET_THICKNESS
-      )
+        create_rect_beam(
+          entities,
+          post_point,
+          scaled_vector(front_vec, -LADDER_WALL_OFFSET),
+          Z_AXIS,
+          LADDER_BRACKET_SIZE,
+          side_vec,
+          LADDER_BRACKET_SIZE
+        )
+      end
     end
 
-    def create_ladder_rail_brackets(
+    def create_ladder_brackets(
       entities,
       base_point,
       side_vec,
       front_vec,
-      height,
-      has_cage
+      width,
+      total_height,
+      bracket_spacing,
+      lowest_height
     )
-      limit = has_cage ? [LADDER_CAGE_START_HEIGHT, height].min : height
-      bracket_count = (limit / LADDER_BRACKET_SPACING).floor
+      return if bracket_spacing < TOLERANCE
 
-      (0..bracket_count).each do |index|
-        z = index * LADDER_BRACKET_SPACING
+      z = lowest_height
 
-        next if z > limit + TOLERANCE
-        next if z < TOLERANCE # 바닥은 베이스 플레이트가 대신한다
-
-        create_ladder_bracket(entities, base_point, side_vec, front_vec, z)
+      while z <= total_height + TOLERANCE
+        create_ladder_bracket_pair(entities, base_point, side_vec, front_vec, width, z)
+        z += bracket_spacing
       end
     end
 
-    # 최상단 손잡이 루프. 양쪽 레일을 그대로 연장한 뒤 위에서
-    # 반원으로 연결한다.
-    def create_ladder_top_loop(entities, base_point, side_vec, front_vec, height)
-      radius = LADDER_WIDTH / 2.0
-      straight_height = LADDER_TOP_LOOP_HEIGHT - radius
+    # =========================================================
+    # 상부 보조 발판(6t 평판으로 간략화). 윗면이 설치 높이(H)에
+    # 오도록, 사다리 기준면에서 전방으로 LADDER_TOP_PLATFORM_DEPTH
+    # 만큼 돌출시킨다.
+    # =========================================================
 
-      return if straight_height < 0.mm
-
-      side_reverse = side_vec.clone
-      side_reverse.reverse!
-
-      [side_vec, side_reverse].each do |axis|
-        rail_top = move_point(
-          base_point,
-          axis,
-          radius
-        ).offset(Z_AXIS, height)
-
-        create_pipe(
-          entities,
-          rail_top,
-          Geom::Vector3d.new(0, 0, straight_height),
-          LADDER_TOP_LOOP_BAR_DIAMETER
-        )
-      end
-
-      arc_center = base_point.offset(Z_AXIS, height + straight_height)
-
-      start_point = move_point(arc_center, side_vec, radius)
-      end_point = move_point(arc_center, side_reverse, radius)
-
-      loop_normal = front_vec.clone
-      loop_normal.reverse!
-
-      create_arc_pipe(
-        entities,
-        arc_center,
-        start_point,
-        end_point,
-        loop_normal,
-        LADDER_TOP_LOOP_BAR_DIAMETER
+    def create_ladder_top_platform(entities, base_point, side_vec, front_vec, width, platform_height)
+      base_at_height = base_point.offset(
+        Z_AXIS,
+        platform_height - LADDER_TOP_PLATFORM_THICKNESS
       )
-    end
 
-    # 등받이울 후프 1개 (RB-ø16, D형 반원, 폭 600mm)
-    def create_ladder_cage_hoop(entities, base_point, side_vec, front_vec, z, radius)
-      center = base_point.offset(Z_AXIS, z)
+      center = offset_along(base_at_height, front_vec, LADDER_TOP_PLATFORM_DEPTH / 2.0)
 
-      side_reverse = side_vec.clone
-      side_reverse.reverse!
-
-      start_point = move_point(center, side_vec, radius)
-      end_point = move_point(center, side_reverse, radius)
-
-      create_arc_pipe(
+      create_rect_beam(
         entities,
         center,
-        start_point,
-        end_point,
-        Z_AXIS,
-        LADDER_CAGE_HOOP_DIAMETER
+        Geom::Vector3d.new(0, 0, LADDER_TOP_PLATFORM_THICKNESS),
+        side_vec,
+        width,
+        front_vec,
+        LADDER_TOP_PLATFORM_DEPTH
       )
     end
 
-    # 등받이울 세로 보강대(RB-ø19). 후프 둘레를 따라 대략 @300mm
-    # 간격이 되도록 개수를 계산한다.
-    def create_ladder_cage_stanchions(
+    # =========================================================
+    # Safety Cage(등받이울) — U자형 평면
+    #
+    # 평면 경로: (side=-R, front=0) → (side=-R, front=STRAIGHT)
+    # → [반원, R] → (side=+R, front=STRAIGHT) → (side=+R, front=0)
+    # (R = LADDER_CAGE_RADIUS, STRAIGHT = LADDER_CAGE_STRAIGHT)
+    #
+    # ladder_cage_path_point(..., s)는 경로를 따라간 거리 s(호
+    # 길이)에 대응하는 점을 돌려준다. 수평 프레임(FB) 스윕과
+    # 수직재(RB) 배치에 공용으로 사용한다.
+    # =========================================================
+
+    def ladder_cage_path_point(base_point, side_vec, front_vec, z, s)
+      half_width = LADDER_CAGE_RADIUS
+      straight = LADDER_CAGE_STRAIGHT
+      arc_length = Math::PI * half_width
+
+      base_at_height = base_point.offset(Z_AXIS, z)
+
+      if s <= straight
+        point = offset_along(base_at_height, side_vec, -half_width)
+        offset_along(point, front_vec, s)
+      elsif s <= straight + arc_length
+        arc_center = offset_along(base_at_height, front_vec, straight)
+        theta = (s - straight) / half_width
+
+        point = offset_along(arc_center, side_vec, -Math.cos(theta) * half_width)
+        offset_along(point, front_vec, Math.sin(theta) * half_width)
+      else
+        remaining = s - straight - arc_length
+        point = offset_along(base_at_height, side_vec, half_width)
+        offset_along(point, front_vec, straight - remaining)
+      end
+    end
+
+    def create_ladder_cage_frame(entities, base_point, side_vec, front_vec, z)
+      straight = LADDER_CAGE_STRAIGHT
+      arc_length = Math::PI * LADDER_CAGE_RADIUS
+
+      point_a = ladder_cage_path_point(base_point, side_vec, front_vec, z, 0.mm)
+      point_b = ladder_cage_path_point(base_point, side_vec, front_vec, z, straight)
+      point_c = ladder_cage_path_point(base_point, side_vec, front_vec, z, straight + arc_length)
+      point_d = ladder_cage_path_point(base_point, side_vec, front_vec, z, (2 * straight) + arc_length)
+
+      arc_center = offset_along(base_point.offset(Z_AXIS, z), front_vec, straight)
+
+      radius_vector1 = point_b - arc_center
+      radius_vector2 = point_c - arc_center
+
+      return if radius_vector1.length < TOLERANCE
+      return if radius_vector2.length < TOLERANCE
+
+      sweep_angle = radius_vector1.angle_between(radius_vector2)
+
+      # 정확히 180도 호라서 cross product로는 방향을 가를 수 없어,
+      # +Z 기준 90도 회전이 등받이울이 부풀어야 할 전방(front_vec)
+      # 쪽을 향하는지로 호의 법선(normal)을 정한다.
+      arc_normal = Z_AXIS.clone
+      arc_normal.reverse! if Z_AXIS.cross(radius_vector1).dot(front_vec) <= 0
+
+      arc_edges = entities.add_arc(
+        arc_center,
+        radius_vector1,
+        arc_normal,
+        radius_vector1.length,
+        0.degrees,
+        sweep_angle,
+        ELBOW_SEGMENTS
+      )
+
+      return if arc_edges.empty?
+
+      exact_b = arc_edges.first.start.position
+      exact_c = arc_edges.last.end.position
+
+      path_edges = entities.add_line(point_a, exact_b)
+      path_edges += arc_edges
+      path_edges += entities.add_line(exact_c, point_d)
+
+      tangent = exact_b - point_a
+
+      return if tangent.length < TOLERANCE
+
+      half_height = scaled_vector(Z_AXIS, LADDER_CAGE_FRAME_HEIGHT / 2.0)
+      half_thickness = scaled_vector(side_vec, LADDER_CAGE_FRAME_THICKNESS / 2.0)
+
+      p1 = point_a + half_height + half_thickness
+      p2 = point_a - half_height + half_thickness
+      p3 = point_a - half_height - half_thickness
+      p4 = point_a + half_height - half_thickness
+
+      face = entities.add_face(p1, p2, p3, p4)
+
+      return unless face
+
+      face.reverse! if face.normal.dot(tangent) < 0
+      face.followme(path_edges)
+    end
+
+    def create_ladder_cage_frames(
       entities,
       base_point,
       side_vec,
       front_vec,
       cage_start,
       cage_end,
-      radius
+      frame_spacing
     )
-      cage_height = cage_end - cage_start
+      return if cage_end - cage_start < TOLERANCE
+      return if frame_spacing < TOLERANCE
 
-      return if cage_height < TOLERANCE
+      z = cage_start
 
-      arc_length = Math::PI * radius
-      segments = [(arc_length / LADDER_CAGE_STANCHION_SPACING).round, 2].max
-
-      (0..segments).each do |index|
-        angle = Math::PI * index / segments.to_f
-        cos_a = Math.cos(angle)
-        sin_a = Math.sin(angle)
-
-        xy_point = Geom::Point3d.new(
-          base_point.x +
-            (side_vec.x * radius * cos_a) +
-            (front_vec.x * radius * sin_a),
-          base_point.y +
-            (side_vec.y * radius * cos_a) +
-            (front_vec.y * radius * sin_a),
-          base_point.z + cage_start
-        )
-
-        create_pipe(
-          entities,
-          xy_point,
-          Geom::Vector3d.new(0, 0, cage_height),
-          LADDER_CAGE_STANCHION_DIAMETER
-        )
+      while z < cage_end - TOLERANCE
+        create_ladder_cage_frame(entities, base_point, side_vec, front_vec, z)
+        z += frame_spacing
       end
+
+      create_ladder_cage_frame(entities, base_point, side_vec, front_vec, cage_end)
     end
 
-    def create_ladder_cage_brackets(
+    def create_ladder_cage_stanchions(
       entities,
       base_point,
       side_vec,
@@ -2257,52 +2319,51 @@ end
 
       return if cage_height < TOLERANCE
 
-      bracket_count = (cage_height / LADDER_CAGE_BRACKET_SPACING).floor
+      half_width = LADDER_CAGE_RADIUS
+      straight = LADDER_CAGE_STRAIGHT
+      arc_length = Math::PI * half_width
+      total_length = (2 * straight) + arc_length
 
-      (0..bracket_count).each do |index|
-        z = cage_start + (index * LADDER_CAGE_BRACKET_SPACING)
+      segments = [(total_length / LADDER_CAGE_STANCHION_SPACING).round, 2].max
 
-        next if z > cage_end + TOLERANCE
+      (0..segments).each do |index|
+        s = total_length * index / segments.to_f
 
-        create_ladder_bracket(entities, base_point, side_vec, front_vec, z)
+        point = ladder_cage_path_point(base_point, side_vec, front_vec, cage_start, s)
+
+        create_pipe(
+          entities,
+          point,
+          Geom::Vector3d.new(0, 0, cage_height),
+          LADDER_CAGE_STANCHION_DIAMETER
+        )
       end
     end
 
-    # 등받이울 전체 (후프 + 세로 보강대 + 전용 브라켓).
-    # 전체 높이 2.5m 지점부터, 최상단 손잡이 루프 구간(900mm)을
-    # 제외한 지점까지 설치한다.
-    def create_ladder_cage(entities, base_point, side_vec, front_vec, height)
-      cage_start = LADDER_CAGE_START_HEIGHT
-      cage_end = height - LADDER_CAGE_TOP_CLEARANCE
+    # 등받이울 전체: 시작 높이(cage_start)부터 사다리 최상단
+    # (cage_end = 전체 높이)까지 수평 프레임 + 수직재를 설치한다.
+    def create_ladder_cage(
+      entities,
+      base_point,
+      side_vec,
+      front_vec,
+      cage_start,
+      cage_end,
+      frame_spacing
+    )
+      return if cage_end - cage_start < TOLERANCE
 
-      return if cage_end <= cage_start
-
-      radius = LADDER_CAGE_WIDTH / 2.0
-      hoop_count = ((cage_end - cage_start) / LADDER_CAGE_HOOP_SPACING).floor
-
-      (0..hoop_count).each do |index|
-        z = cage_start + (index * LADDER_CAGE_HOOP_SPACING)
-
-        create_ladder_cage_hoop(entities, base_point, side_vec, front_vec, z, radius)
-      end
-
-      last_z = cage_start + (hoop_count * LADDER_CAGE_HOOP_SPACING)
-
-      if cage_end - last_z > TOLERANCE
-        create_ladder_cage_hoop(entities, base_point, side_vec, front_vec, cage_end, radius)
-      end
-
-      create_ladder_cage_stanchions(
+      create_ladder_cage_frames(
         entities,
         base_point,
         side_vec,
         front_vec,
         cage_start,
         cage_end,
-        radius
+        frame_spacing
       )
 
-      create_ladder_cage_brackets(
+      create_ladder_cage_stanchions(
         entities,
         base_point,
         side_vec,
@@ -2315,12 +2376,22 @@ end
     # =========================================================
     # 고정 사다리 전체 생성
     #
-    # '고정 사다리 생성' 창에서 입력한 전체 높이(mm)와 방향 반전
-    # 여부를 받아 처리한다. 선택한 선 1개의 시작점이 하단 기준점,
-    # 수평 방향이 벽면 방향이 된다.
+    # '고정 사다리 생성' 창에서 입력한 설치 높이(H)·사다리 폭·
+    # 발판 간격·브라켓 간격·Safety Cage 설치 여부/시작 높이/
+    # 수평 프레임 간격과 방향 반전 여부를 받아 처리한다. 선택한
+    # 선 1개의 시작점이 하단 기준점, 수평 방향이 벽면 방향이 된다.
     # =========================================================
 
-    def create_fixed_ladder_with_params(overall_height_mm, reverse_checked)
+    def create_fixed_ladder_with_params(
+      height_mm,
+      width_mm,
+      rung_spacing_mm,
+      bracket_spacing_mm,
+      cage_enabled,
+      cage_start_height_mm,
+      cage_frame_spacing_mm,
+      reverse_checked
+    )
       model = Sketchup.active_model
 
       selected_edges = model.selection.grep(Sketchup::Edge)
@@ -2335,8 +2406,21 @@ end
         return false
       end
 
-      if overall_height_mm <= 0
-        UI.messagebox('사다리 전체 높이는 0mm보다 크게 입력해 주세요.')
+      if height_mm <= 0 || width_mm <= 0 || rung_spacing_mm <= 0 || bracket_spacing_mm <= 0
+        UI.messagebox(
+          '설치 높이·사다리 폭·발판 간격·브라켓 간격은 ' \
+          '0mm보다 크게 입력해 주세요.'
+        )
+
+        return false
+      end
+
+      if cage_enabled && (cage_start_height_mm <= 0 || cage_frame_spacing_mm <= 0)
+        UI.messagebox(
+          'Safety Cage 시작 높이·수평 프레임 간격은 ' \
+          '0mm보다 크게 입력해 주세요.'
+        )
+
         return false
       end
 
@@ -2375,8 +2459,16 @@ end
         return false
       end
 
-      height = overall_height_mm.mm
-      has_cage = ladder_needs_cage?(height)
+      width = width_mm.mm
+      rung_spacing = rung_spacing_mm.mm
+      bracket_spacing = bracket_spacing_mm.mm
+      cage_start = cage_start_height_mm.mm
+      cage_frame_spacing = cage_frame_spacing_mm.mm
+
+      platform_height = height_mm.mm
+      total_height = platform_height + LADDER_TOP_HANDLE_HEIGHT
+
+      has_cage = cage_enabled && (cage_start < total_height - TOLERANCE)
 
       model.start_operation(
         '고정 사다리 생성',
@@ -2389,22 +2481,33 @@ end
 
         entities = group.entities
 
-        create_ladder_base_plate(entities, base_point, side_vec, front_vec)
-        create_ladder_rails(entities, base_point, side_vec, front_vec, height)
-        create_ladder_rungs(entities, base_point, side_vec, height)
+        create_ladder_posts(entities, base_point, side_vec, front_vec, width, total_height)
+        create_ladder_rungs(entities, base_point, side_vec, width, platform_height, rung_spacing)
 
-        create_ladder_rail_brackets(
+        create_ladder_brackets(
           entities,
           base_point,
           side_vec,
           front_vec,
-          height,
-          has_cage
+          width,
+          total_height,
+          bracket_spacing,
+          LADDER_LOWEST_BRACKET_HEIGHT
         )
 
-        create_ladder_top_loop(entities, base_point, side_vec, front_vec, height)
+        create_ladder_top_platform(entities, base_point, side_vec, front_vec, width, platform_height)
 
-        create_ladder_cage(entities, base_point, side_vec, front_vec, height) if has_cage
+        if has_cage
+          create_ladder_cage(
+            entities,
+            base_point,
+            side_vec,
+            front_vec,
+            cage_start,
+            total_height,
+            cage_frame_spacing
+          )
+        end
 
         model.commit_operation
 
@@ -2414,23 +2517,22 @@ end
 
         cage_text =
           if has_cage
-            cage_start_mm = LADDER_CAGE_START_HEIGHT.to_mm
-            cage_end_mm = (height - LADDER_CAGE_TOP_CLEARANCE).to_mm
-
-            "설치함 (#{format_number(cage_start_mm, 0)}mm ~ " \
-            "#{format_number(cage_end_mm, 0)}mm 구간)"
+            "설치함 (#{format_number(cage_start.to_mm, 0)}mm ~ " \
+            "#{format_number(total_height.to_mm, 0)}mm 구간)"
           else
-            '미설치 (전체 높이 7,000mm 미만)'
+            '미설치'
           end
 
         UI.messagebox(
           "고정 사다리 생성 완료\n\n" \
-          "전체 높이: #{format_number(overall_height_mm, 0)}mm\n" \
-          "디딤대(RB-ø19 @300mm): #{(height / LADDER_RUNG_SPACING).floor}개\n" \
-          "레일(FB-50x6) 폭: #{format_number(LADDER_WIDTH.to_mm, 0)}mm\n" \
-          "등받이울(RB-ø16, @500mm): #{cage_text}\n" \
-          "벽 브라켓: 사다리 구간 @2,000mm" \
-          "#{has_cage ? ' / 등받이울 구간 @1,500mm' : ''}"
+          "설치 높이(H): #{format_number(height_mm, 0)}mm\n" \
+          "전체 높이(H+900): #{format_number(total_height.to_mm, 0)}mm\n" \
+          "사다리 폭: #{format_number(width_mm, 0)}mm\n" \
+          "발판(RB-ø19 @#{format_number(rung_spacing_mm, 0)}mm): " \
+          "#{(platform_height / rung_spacing).floor}개\n" \
+          "벽 브라켓(@#{format_number(bracket_spacing_mm, 0)}mm, " \
+          "최하부 #{format_number(LADDER_LOWEST_BRACKET_HEIGHT.to_mm, 0)}mm부터)\n" \
+          "Safety Cage: #{cage_text}"
         )
 
         true
@@ -3007,7 +3109,7 @@ end
       HTML
     end
 
-    def ladder_panel_html(default_height)
+    def ladder_panel_html(default_height, default_cage_checked)
       <<~HTML
         <!doctype html>
         <html lang="ko">
@@ -3027,11 +3129,38 @@ end
               벽면(고정면) 방향이 됩니다.
             </div>
 
-            <label for="height">사다리 전체 높이 (mm)</label>
-            <input type="number" id="height" value="#{default_height}" min="1" step="1">
+            <label for="height">설치 높이 H (mm, 바닥 ~ 상부 Platform)</label>
+            <input type="number" id="height" value="#{default_height}" min="1" step="1" oninput="onHeightChange()">
             <div class="hint">
-              높이만 바꾸면 디딤대 개수·브라켓 개수가 자동으로 다시 계산됩니다.<br>
-              전체 높이 7,000mm 이상이면 2,500mm 지점부터 등받이울이 자동으로 추가됩니다.
+              전체 사다리 높이 = H + 900mm(상부 손잡이 연장)이며,<br>
+              H + 900 &ge; 7,000mm이면 Safety Cage가 기본으로 체크됩니다.
+            </div>
+
+            <label for="width">사다리 폭 (mm)</label>
+            <input type="number" id="width" value="#{LADDER_DEFAULT_WIDTH.to_mm.round}" min="1" step="1">
+
+            <label for="rungSpacing">발판 간격 (mm, ROUND BAR &Oslash;19)</label>
+            <input type="number" id="rungSpacing" value="#{LADDER_DEFAULT_RUNG_SPACING.to_mm.round}" min="1" step="1">
+
+            <label for="bracketSpacing">브라켓 간격 (mm, 최하부 500mm부터)</label>
+            <input type="number" id="bracketSpacing" value="#{LADDER_DEFAULT_BRACKET_SPACING.to_mm.round}" min="1" step="1">
+            <div class="hint">발판·브라켓 개수는 높이에 따라 자동으로 다시 계산됩니다.</div>
+
+            <div class="checkbox-row">
+              <label>
+                <input type="checkbox" id="cageEnabled" onchange="onCageToggle()" #{default_cage_checked ? 'checked' : ''}>
+                Safety Cage(등받이울) 설치
+              </label>
+            </div>
+
+            <label for="cageStartHeight">Safety Cage 시작 높이 (mm)</label>
+            <input type="number" id="cageStartHeight" value="#{LADDER_DEFAULT_CAGE_START_HEIGHT.to_mm.round}" min="1" step="1">
+
+            <label for="cageFrameSpacing">Safety Cage 수평 프레임 간격 (mm)</label>
+            <input type="number" id="cageFrameSpacing" value="#{LADDER_DEFAULT_CAGE_FRAME_SPACING.to_mm.round}" min="1" step="1">
+            <div class="hint">
+              시작 높이부터 사다리 최상단까지, U자형(직선 300 + 반원 R300)으로
+              사다리 등 뒤를 감싸는 형태로 설치됩니다.
             </div>
 
             <div class="checkbox-row">
@@ -3048,11 +3177,45 @@ end
             </div>
           </div>
           <script>
+            var cageManuallySet = false;
+
+            function onCageToggle() {
+              cageManuallySet = true;
+            }
+
+            function onHeightChange() {
+              if (cageManuallySet) return;
+              var h = parseFloat(document.getElementById('height').value) || 0;
+              document.getElementById('cageEnabled').checked = (h + 900) >= 7000;
+            }
+
             function submitLadder() {
               var h = parseFloat(document.getElementById('height').value);
+              var w = parseFloat(document.getElementById('width').value);
+              var rs = parseFloat(document.getElementById('rungSpacing').value);
+              var bs = parseFloat(document.getElementById('bracketSpacing').value);
+              var cageEnabled = document.getElementById('cageEnabled').checked;
+              var cageStart = parseFloat(document.getElementById('cageStartHeight').value);
+              var cageSpacing = parseFloat(document.getElementById('cageFrameSpacing').value);
               var r = document.getElementById('reverse').checked;
-              if (!h || h <= 0) { alert('사다리 전체 높이를 입력해 주세요.'); return; }
-              var payload = encodeURIComponent(JSON.stringify({height: h, reverse: r}));
+
+              if (!h || h <= 0) { alert('설치 높이(H)를 입력해 주세요.'); return; }
+              if (!w || w <= 0) { alert('사다리 폭을 입력해 주세요.'); return; }
+              if (!rs || rs <= 0) { alert('발판 간격을 입력해 주세요.'); return; }
+              if (!bs || bs <= 0) { alert('브라켓 간격을 입력해 주세요.'); return; }
+              if (cageEnabled && (!cageStart || cageStart <= 0)) { alert('Safety Cage 시작 높이를 입력해 주세요.'); return; }
+              if (cageEnabled && (!cageSpacing || cageSpacing <= 0)) { alert('Safety Cage 수평 프레임 간격을 입력해 주세요.'); return; }
+
+              var payload = encodeURIComponent(JSON.stringify({
+                height: h,
+                width: w,
+                rungSpacing: rs,
+                bracketSpacing: bs,
+                cageEnabled: cageEnabled,
+                cageStartHeight: cageStart || 2500,
+                cageFrameSpacing: cageSpacing || 1500,
+                reverse: r
+              }));
               window.location = 'skp:submit_ladder@' + payload;
             }
           </script>
@@ -3145,10 +3308,11 @@ end
     end
 
     def show_ladder_panel
-      default_height = 3000
+      default_height = LADDER_DEFAULT_HEIGHT.to_mm.round
+      default_cage_checked = ladder_cage_default?(default_height)
 
-      dialog.set_size(420, 480)
-      dialog.set_html(ladder_panel_html(default_height))
+      dialog.set_size(440, 700)
+      dialog.set_html(ladder_panel_html(default_height, default_cage_checked))
       dialog.show
     end
 
@@ -3197,6 +3361,12 @@ end
 
       success = create_fixed_ladder_with_params(
         data['height'].to_f,
+        data['width'].to_f,
+        data['rungSpacing'].to_f,
+        data['bracketSpacing'].to_f,
+        data['cageEnabled'] == true,
+        data['cageStartHeight'].to_f,
+        data['cageFrameSpacing'].to_f,
         data['reverse'] == true
       )
 

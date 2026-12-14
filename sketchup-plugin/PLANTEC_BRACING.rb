@@ -9,14 +9,17 @@
 # 를 생성하고, 모델 안의 브레이싱 물량(형강 길이·중량, 플레이트 면적·중량)을
 # 산출한다.
 #
-# 생성 방식 (모두 H빔 면 위의 점을 클릭)
-#   1) 단일 브레이싱 : 2점  (시작점 → 끝점)
-#   2) X 브레이싱    : 2점  (한쪽 기둥 위 모서리 → 반대쪽 기둥 아래 모서리)
-#   3) V / 역V       : 3점  (한쪽 끝 → 꼭짓점(거더 중앙) → 다른 쪽 끝)
+# 사용 방법 (사용자가 그린 선 기준)
+#   0) 사각형(기둥·거더 위치) + 대각선(브레이싱 위치)을 선으로 그린다.
+#   1) 판때기 기준선 2개를 클릭한다. (예: 양쪽 기둥 선)
+#   2) 브레이싱이 될 선을 클릭하면 바로 생성된다.
+#      같은 기준선으로 계속 클릭하면 한 세트로 합쳐서 다시 만든다.
+#        - X : 교차하는 두 대각재는 판때기 양면에 엇갈려 붙는다.
+#        - V : 두 사선이 만나는 꼭짓점에는 판때기 1장
+#              (기준선 위가 아니면 두 사선의 이등분선에 직각 방향)
 #
-# 클릭한 면의 법선 방향으로 "지지면(기둥 플랜지 / 거더 플랜지)"을 판단해
-# 거셋 플레이트를 그 면에 붙이고, 브레이싱 방향에 따라 플레이트 형상과
-# 각도를 자동으로 결정한다.
+# 브레이싱 선 끝점이 놓인 기준선에 판때기가 붙고, 브레이싱 각도에 따라
+# 판때기 형상과 각도가 자동으로 정해진다.
 # =============================================================
 
 begin
@@ -95,7 +98,7 @@ module HyeRyeonTools
       'conn_len'   => 150.0,  # 형강이 플레이트에 겹치는(볼트 접합) 길이
       'edge'       => 30.0,   # 형강 바깥으로 플레이트가 더 나오는 여유
       'gap'        => 20.0,   # 형강 끝 ~ 지지면(또는 다른 형강) 이격
-      'plane'      => 'vertical', # 단일 브레이싱 평면: vertical(입면) / horizontal(평면)
+      'ref_offset' => 0.0,    # 기준선 → 판때기 끝 거리 (기준선이 부재 중심선이면 H빔 춤/2)
       'flip_leg'   => false,  # ㄱ형강 돌출 다리 위치 반전
       'flip_side'  => false,  # 형강을 플레이트 반대 면에 붙임
       'loss_angle' => 5.0,    # 물량 할증률 (형강, %)
@@ -209,38 +212,124 @@ module HyeRyeonTools
       end
 
       # -------------------------------------------------------
-      # picks : [{ pt: [mm,mm,mm], normal: [x,y,z] | nil }, ...]
-      # sec   : section_info 결과
-      # prm   : 설정(Hash, 문자열 키)
-      # 반환  : { braces: [...], gussets: [...], plane_normal: [...] }
+      # 선 기반 계획
+      #   lines : 브레이싱이 될 선   [[시작점, 끝점], ...]   (mm)
+      #   refs  : 판때기 기준선      [[시작점, 끝점], ...]   (mm)
+      #   sec   : section_info 결과,  prm : 설정(Hash, 문자열 키)
+      # 반환 : { braces: [...], gussets: [...] }
+      #
+      # 브레이싱 선의 끝점이 기준선(무한 직선) 위에 있으면 그 기준선에
+      # 판때기가 붙는다. 기준선 위에 없는 끝점(예: V의 꼭짓점)은
+      # 모이는 브레이싱들의 이등분선에 직각인 방향으로 판때기를 만든다.
       # -------------------------------------------------------
-      def plan(mode, picks, sec, prm)
+      REF_TOL   = 10.0 # 끝점이 기준선 위에 있다고 보는 거리 (mm)
+      NODE_TOL  = 1.0  # 같은 절점으로 보는 거리 (mm)
+      CROSS_TOL = 5.0  # 두 브레이싱이 교차한다고 보는 거리 (mm)
+
+      def plan_lines(lines, refs, sec, prm)
+        raise '브레이싱 선이 없습니다.' if lines.empty?
+
+        nodes = []
+        node_index = lambda do |pt|
+          i = nodes.index { |n| len(sub(n[:pt], pt)) < NODE_TOL }
+          return i if i
+
+          nodes << { pt: pt.map(&:to_f) }
+          nodes.size - 1
+        end
+        pairs = lines.map { |a, b| [node_index.call(a), node_index.call(b)] }
+        pairs.each { |i, j| raise '길이가 0인 선입니다.' if i == j }
+
+        ref_dirs = refs.map { |p, q| { p: p.map(&:to_f), d: norm(sub(q, p)) } }
+        nodes.each do |n|
+          best = ref_dirs.map { |r| [dist_to_line(n[:pt], r[:p], r[:d]), r] }.min_by(&:first)
+          n[:axis] = best && best[0] < REF_TOL ? best[1][:d] : nil
+        end
+
+        # 브레이싱별 평면 법선
+        normals = pairs.each_with_index.map do |(i, j), k|
+          u = norm(sub(nodes[j][:pt], nodes[i][:pt]))
+          cands = [nodes[i][:axis], nodes[j][:axis]].compact.map { |ax| cross(u, ax) }
+          if cands.none? { |c| len(c) > 0.1 }
+            pairs.each_with_index do |(i2, j2), k2|
+              next if k2 == k || ([i2, j2] & [i, j]).empty?
+
+              cands << cross(u, norm(sub(nodes[j2][:pt], nodes[i2][:pt])))
+            end
+          end
+          cands << cross([u[0], u[1], 0.0], Z) << cross(u, X)
+          c = cands.find { |v| len(v) > 0.1 }
+          canonical(norm(c))
+        end
+
+        # 교차하는 브레이싱(X)은 판때기 반대쪽 면에 붙인다
+        sides = []
+        pairs.each_with_index do |(i, j), k|
+          sides[k] = 1.0
+          (0...k).each do |k2|
+            i2, j2 = pairs[k2]
+            if segments_cross?(nodes[i][:pt], nodes[j][:pt], nodes[i2][:pt], nodes[j2][:pt])
+              sides[k] = -sides[k2]
+              break
+            end
+          end
+        end
+
+        members = pairs.each_with_index.map { |(i, j), k| [i, j, sides[k], normals[k]] }
+        plan_members(nodes, members, sec, prm)
+      end
+
+      def dist_to_line(pt, p, d)
+        v = sub(pt, p)
+        len(sub(v, scale(d, dot(v, d))))
+      end
+
+      # 두 선분이 서로의 내부에서 교차하는지
+      def segments_cross?(a1, b1, a2, b2)
+        d1 = sub(b1, a1)
+        d2 = sub(b2, a2)
+        r = sub(a1, a2)
+        aa = dot(d1, d1)
+        ee = dot(d2, d2)
+        bb = dot(d1, d2)
+        cc = dot(d1, r)
+        ff = dot(d2, r)
+        den = aa * ee - bb * bb
+        return false if den.abs < 1e-9 * aa * ee # 평행
+
+        s = (bb * ff - cc * ee) / den
+        t = (aa * ff - bb * cc) / den
+        return false unless s > 0.02 && s < 0.98 && t > 0.02 && t < 0.98
+
+        len(sub(add(a1, scale(d1, s)), add(a2, scale(d2, t)))) < CROSS_TOL
+      end
+
+      # nodes   : [{ pt:, axis: 기준선 방향 | nil }]
+      # members : [[시작 절점, 끝 절점, 면(+1/-1), 평면 법선], ...]
+      def plan_members(nodes, members, sec, prm)
         gap   = prm['gap'].to_f
         conn  = prm['conn_len'].to_f
         edge  = prm['edge'].to_f
         tg    = prm['gusset_t'].to_f
+        roff  = prm['ref_offset'].to_f
         raise '거셋 플레이트 두께는 0보다 커야 합니다.' unless tg > 0
         raise '접합 길이는 0보다 커야 합니다.' unless conn > 0
 
-        nodes, members, n_p = layout(mode, picks, prm)
         side_sign = prm['flip_side'] ? -1.0 : 1.0
+        hw = sec[:a] / 2.0 # 플레이트면 다리의 절반 (작업선 = 다리 중앙)
 
-        a  = sec[:a]
-        hw = a / 2.0 # 형강 플레이트면 다리의 절반 (작업선 = 다리 중앙)
-
-        braces = members.map do |i, j, side|
+        braces = members.map do |i, j, side, n_p|
           pa = nodes[i][:pt]
           pb = nodes[j][:pt]
           wl = len(sub(pb, pa))
-          raise '두 점이 너무 가깝습니다.' if wl < 1.0
+          raise '선이 너무 짧습니다.' if wl < 1.0
 
           u = norm(sub(pb, pa))
           v = norm(cross(n_p, u))
-          w = scale(n_p, side * side_sign)
-          { i: i, j: j, u: u, v: v, w: w, side: side * side_sign, work_len: wl, x: {} }
+          { i: i, j: j, u: u, v: v, n: n_p, w: scale(n_p, side * side_sign),
+            side: side * side_sign, work_len: wl, x: {} }
         end
 
-        # 절점별로 모이는 부재 끝단 정리
         nodes.each_with_index do |node, k|
           node[:ends] = []
           braces.each_with_index do |br, bi|
@@ -253,29 +342,32 @@ module HyeRyeonTools
         nodes.each do |node|
           next if node[:ends].empty?
 
+          n_p = braces[node[:ends][0][:brace]][:n]
           s = support_axis(node, n_p)
           m = norm(cross(n_p, s))
           m = scale(m, -1.0) if dot(m, node[:ends][0][:d]) < 0
+          off = roff
           node[:s] = s
           node[:m] = m
+          node[:off] = off
+          node[:n] = n_p
 
-          # 1) 지지면에서의 이격 (형강 모서리가 지지면을 넘지 않도록)
+          # 1) 지지선(+오프셋)에서의 이격 — 형강 모서리가 지지면을 넘지 않도록
           node[:ends].each do |e|
             br = braces[e[:brace]]
             dm = dot(e[:d], m)
-            raise '브레이싱이 지지면(기둥/거더 면)과 거의 평행합니다. 클릭 위치를 확인하세요.' if dm < 0.08
+            raise '브레이싱 선이 기준선과 거의 평행하거나 기준선 반대쪽으로 향합니다.' if dm < 0.08
 
             vm = dot(br[:v], m)
-            x = [-hw, hw].map { |y| (gap - vm * y) / dm }.max
+            x = [-hw, hw].map { |y| (gap + off - vm * y) / dm }.max
             e[:x] = [x, 0.0].max
           end
 
-          # 2) 같은 절점에 모이는 형강끼리의 간섭 방지 (V 꼭짓점 등)
+          # 2) 같은 절점에 모이는 같은 면 형강끼리의 간섭 방지 (V 꼭짓점 등)
           node[:ends].combination(2) do |e1, e2|
             next unless braces[e1[:brace]][:side] == braces[e2[:brace]][:side]
 
-            c = dot(e1[:d], e2[:d]).clamp(-1.0, 1.0)
-            th = Math.acos(c)
+            th = Math.acos(dot(e1[:d], e2[:d]).clamp(-1.0, 1.0))
             next if th > Math::PI - 1e-3
 
             need = (hw + gap / 2.0) / Math.tan(th / 2.0)
@@ -284,80 +376,16 @@ module HyeRyeonTools
           end
 
           node[:ends].each { |e| braces[e[:brace]][:x][e[:end_key]] = e[:x] }
-
-          gussets << gusset_for(node, braces, n_p, sec, tg, conn, edge)
+          gussets << gusset_for(node, braces, sec, tg, conn, edge)
         end
 
-        brace_out = braces.map { |br| brace_solid(br, nodes, sec, tg, prm) }
-        { braces: brace_out, gussets: gussets, plane_normal: n_p }
+        { braces: braces.map { |br| brace_solid(br, nodes, sec, tg, prm) }, gussets: gussets }
       end
 
-      # 생성 방식별 절점·부재 배치
-      def layout(mode, picks, prm)
-        case mode
-        when 'single'
-          raise '점 2개가 필요합니다.' unless picks.size >= 2
-
-          p1 = picks[0][:pt]
-          p2 = picks[1][:pt]
-          d = sub(p2, p1)
-          if prm['plane'] == 'horizontal'
-            n_p = Z.dup
-            raise '평면 브레이싱은 두 점의 높이가 같아야 합니다.' if d[2].abs > 1.0
-          else
-            h = [d[0], d[1], 0.0]
-            raise '수직 브레이싱은 두 점의 수평 거리가 있어야 합니다.' if len(h) < 1.0
-
-            n_p = canonical(norm(cross(h, Z)))
-          end
-          nodes = [node_of(picks[0]), node_of(picks[1])]
-          [nodes, [[0, 1, 1.0]], n_p]
-        when 'x'
-          raise '점 2개가 필요합니다.' unless picks.size >= 2
-
-          p1 = picks[0][:pt]
-          p2 = picks[1][:pt]
-          d = sub(p2, p1)
-          h = [d[0], d[1], 0.0]
-          raise 'X 브레이싱은 두 기둥 사이 수평 거리가 있어야 합니다.' if len(h) < 1.0
-          raise 'X 브레이싱은 위·아래 대각 모서리를 클릭해야 합니다. (높이 차이 없음)' if d[2].abs < 1.0
-
-          n_p = canonical(norm(cross(h, Z)))
-          c1 = [p1[0], p1[1], p2[2]] # p1 기둥, p2 높이
-          c2 = [p2[0], p2[1], p1[2]] # p2 기둥, p1 높이
-          nodes = [
-            node_of(picks[0]),
-            node_of(picks[1]),
-            { pt: c1, normal: picks[0][:normal] },
-            { pt: c2, normal: picks[1][:normal] }
-          ]
-          # 두 대각재는 플레이트 양면에 엇갈리게 붙여 교차부 간섭을 피한다
-          [nodes, [[0, 1, 1.0], [3, 2, -1.0]], n_p]
-        when 'v'
-          raise '점 3개가 필요합니다.' unless picks.size >= 3
-
-          pa = picks[0][:pt]
-          apex = picks[1][:pt]
-          pb = picks[2][:pt]
-          n = cross(sub(pa, apex), sub(pb, apex))
-          raise '세 점이 한 직선 위에 있습니다.' if len(n) < 1.0
-
-          n_p = canonical(norm(n))
-          nodes = [node_of(picks[0]), node_of(picks[1]), node_of(picks[2])]
-          [nodes, [[0, 1, 1.0], [2, 1, 1.0]], n_p]
-        else
-          raise "알 수 없는 생성 방식: #{mode}"
-        end
-      end
-
-      def node_of(pick)
-        { pt: pick[:pt].map(&:to_f), normal: pick[:normal] }
-      end
-
-      # 지지면(플레이트가 용접되는 면)의 방향(브레이싱 평면 안의 단위벡터)
+      # 판때기가 붙는 지지선 방향 (브레이싱 평면 안의 단위벡터)
       def support_axis(node, n_p)
-        if node[:normal]
-          s = cross(norm(node[:normal]), n_p)
+        if node[:axis]
+          s = project(node[:axis], n_p)
           return norm(s) if len(s) > 0.5
         end
 
@@ -394,12 +422,12 @@ module HyeRyeonTools
 
         # (y: 평면 안, z: 평면 밖) ㄱ형강 단면 6점
         prof2 = [
-          [heel,               z0],
-          [heel + dir * a,     z0],
-          [heel + dir * a,     z0 + t],
-          [heel + dir * t,     z0 + t],
-          [heel + dir * t,     z0 + b],
-          [heel,               z0 + b]
+          [heel,           z0],
+          [heel + dir * a, z0],
+          [heel + dir * a, z0 + t],
+          [heel + dir * t, z0 + t],
+          [heel + dir * t, z0 + b],
+          [heel,           z0 + b]
         ]
         profile = prof2.map { |y, z| offset(start, [br[:v], y], [br[:w], z]) }
 
@@ -415,9 +443,11 @@ module HyeRyeonTools
         }
       end
 
-      def gusset_for(node, braces, n_p, sec, tg, conn, edge)
+      def gusset_for(node, braces, sec, tg, conn, edge)
         s = node[:s]
         m = node[:m]
+        off = node[:off]
+        n_p = node[:n]
         hw = sec[:a] / 2.0
         pts2 = []
         node[:ends].each do |e|
@@ -426,9 +456,9 @@ module HyeRyeonTools
             [-hw - edge, hw + edge].each do |y|
               q = add(scale(e[:d], x), scale(br[:v], y))
               qs = dot(q, s)
-              qm = [dot(q, m), 0.0].max # 지지면 안쪽으로 파고들지 않게
+              qm = [dot(q, m), off].max # 지지면 안쪽으로 파고들지 않게
               pts2 << [qs, qm]
-              pts2 << [qs, 0.0] # 지지면 위로 내린 점 → 플레이트가 지지면에 붙는다
+              pts2 << [qs, off] # 지지면 위로 내린 점 → 플레이트가 지지면에 붙는다
             end
           end
         end
@@ -464,7 +494,7 @@ module HyeRyeonTools
 
     def save_settings(new_values)
       merged = settings.merge(new_values.select { |k, _| DEFAULT_SETTINGS.key?(k) })
-      %w[custom_a custom_b custom_t gusset_t conn_len edge gap loss_angle loss_plate].each do |k|
+      %w[custom_a custom_b custom_t gusset_t conn_len edge gap ref_offset loss_angle loss_plate].each do |k|
         merged[k] = merged[k].to_f
       end
       %w[flip_leg flip_side].each { |k| merged[k] = merged[k] == true || merged[k].to_s == 'true' }
@@ -509,30 +539,26 @@ module HyeRyeonTools
       group
     end
 
-    MODE_LABEL = { 'single' => '단일', 'x' => 'X', 'v' => 'V' }.freeze
-
-    def create_from_picks(mode, picks)
+    # 브레이싱 선·기준선으로 한 세트(그룹)를 만든다.
+    # old_group 이 있으면 지우고 다시 만든다 (같은 세트에 선을 추가할 때).
+    # 성공하면 새 그룹, 실패하면 예외.
+    def build_set(lines, refs, old_group = nil)
       model = Sketchup.active_model
       prm = settings
       sec = section_info(prm)
-      mm_picks = picks.map do |pk|
-        p = pk[:pt]
-        { pt: [p.x.to_f * MM_PER_INCH, p.y.to_f * MM_PER_INCH, p.z.to_f * MM_PER_INCH], normal: pk[:normal] }
-      end
-
-      result = Core.plan(mode, mm_picks, sec, prm)
+      result = Core.plan_lines(lines, refs, sec, prm)
 
       model.start_operation('PLANTEC 브레이싱 생성', true)
       begin
+        old_group.erase! if old_group&.valid?
         mat = bracing_material(model)
         layer = bracing_layer(model)
 
-        # 입력점은 항상 모델(전역) 좌표이므로 최상위 엔티티에 만든다.
+        # 선 좌표는 항상 모델(전역) 좌표이므로 최상위 엔티티에 만든다.
         set_group = model.entities.add_group
-        set_group.name = "BRACING-#{MODE_LABEL[mode]} #{sec[:name]}"
+        set_group.name = "BRACING #{sec[:name]} x#{result[:braces].size}"
         set_group.layer = layer
         set_group.set_attribute(DICT, 'kind', 'set')
-        set_group.set_attribute(DICT, 'mode', mode)
 
         result[:braces].each_with_index do |br, idx|
           g = extrude_group(set_group.entities, br[:profile], br[:dir], br[:length_mm])
@@ -559,38 +585,29 @@ module HyeRyeonTools
 
         model.commit_operation
         total = result[:braces].sum { |b| b[:weight_kg] } + result[:gussets].sum { |g| g[:weight_kg] }
-        Sketchup.status_text = format('브레이싱 생성 완료: 형강 %d본, 플레이트 %d매, %.1f kg',
+        Sketchup.status_text = format('브레이싱: 형강 %d본, 플레이트 %d매, %.1f kg',
                                       result[:braces].size, result[:gussets].size, total)
-        true
+        set_group
       rescue StandardError
         model.abort_operation
         raise
       end
-    rescue StandardError => e
-      UI.messagebox("브레이싱을 만들 수 없습니다.\n\n#{e.message}")
-      false
     end
 
     # =========================================================
-    # 점 찍기 도구
+    # 선 선택 도구
+    #   1단계: 판때기 기준선 2개 클릭 (예: 양쪽 기둥 선)
+    #   2단계: 브레이싱이 될 선을 클릭 → 바로 생성
+    #          같은 기준선으로 계속 클릭하면 한 세트로 합쳐서 다시 만든다
+    #          (V 꼭짓점 판때기 1장, X 교차재는 판때기 양면에 엇갈림)
+    #   Esc : 기준선부터 다시 / Enter : 기준선 1개만으로 다음 단계
     # =========================================================
-    class BracingTool
-      REQUIRED = { 'single' => 2, 'x' => 2, 'v' => 3 }.freeze
-      PROMPTS = {
-        'single' => ['[단일] 시작점 클릭 (기둥/거더 면)', '[단일] 끝점 클릭 (기둥/거더 면)'],
-        'x'      => ['[X] 한쪽 기둥 면의 위(또는 아래) 모서리 점 클릭',
-                     '[X] 반대쪽 기둥 면의 대각 모서리 점 클릭'],
-        'v'      => ['[V/역V] 한쪽 끝점 클릭 (기둥 면)', '[V/역V] 꼭짓점 클릭 (거더 면 중앙)',
-                     '[V/역V] 다른 쪽 끝점 클릭 (기둥 면)']
-      }.freeze
-      COLOR = [220, 40, 40].freeze
-
-      def initialize(mode)
-        @mode = mode
-      end
+    class LineTool
+      REF_COLOR   = [30, 110, 230].freeze
+      BRACE_COLOR = [220, 40, 40].freeze
+      HOVER_COLOR = [255, 150, 0].freeze
 
       def activate
-        @ip = Sketchup::InputPoint.new
         reset
       end
 
@@ -608,92 +625,114 @@ module HyeRyeonTools
         view.invalidate
       end
 
+      def onReturn(view)
+        return unless @stage == :ref && !@refs.empty?
+
+        @stage = :brace
+        update_status
+        view.invalidate
+      end
+
       def onMouseMove(_flags, x, y, view)
-        if @ip_ref
-          @ip.pick(view, x, y, @ip_ref)
-        else
-          @ip.pick(view, x, y)
-        end
-        view.tooltip = @ip.tooltip if @ip.valid?
+        @hover = pick_line(view, x, y)
+        view.tooltip = @hover ? (@stage == :ref ? '판때기 기준선' : '브레이싱 선') : ''
         view.invalidate
       end
 
       def onLButtonDown(_flags, x, y, view)
-        @ip.pick(view, x, y, @ip_ref) if @ip_ref
-        @ip.pick(view, x, y) unless @ip_ref
-        return unless @ip.valid?
+        line = pick_line(view, x, y)
+        return unless line
 
-        @picks << { pt: @ip.position.clone, normal: pick_normal(@ip) }
-        @ip_ref = Sketchup::InputPoint.new
-        @ip_ref.copy!(@ip)
+        if @stage == :ref
+          return if contains?(@refs, line)
 
-        if @picks.size >= REQUIRED[@mode]
-          picks = @picks
-          reset
-          PiperackBracing.create_from_picks(@mode, picks)
+          @refs << line
+          @stage = :brace if @refs.size >= 2
+        else
+          return if contains?(@refs, line) || contains?(@lines, line)
+
+          add_brace(line)
         end
         update_status
         view.invalidate
       end
 
       def draw(view)
-        cur = @ip.valid? ? @ip.position : nil
-        view.line_width = 2
-        view.drawing_color = Sketchup::Color.new(*COLOR)
-        pts = @picks.map { |p| p[:pt] }
-
-        if @mode == 'x' && pts.size == 1 && cur
-          a = pts[0]
-          b = cur
-          c1 = Geom::Point3d.new(a.x, a.y, b.z)
-          c2 = Geom::Point3d.new(b.x, b.y, a.z)
-          view.line_stipple = '-'
-          view.draw(GL_LINE_LOOP, [a, c2, b, c1])
-          view.line_stipple = ''
-          view.draw(GL_LINES, [a, b, c2, c1])
-        else
-          line = pts + [cur].compact
-          view.draw(GL_LINE_STRIP, line) if line.size >= 2
+        view.line_width = 5
+        @refs.each { |a, b| draw_line(view, a, b, REF_COLOR) }
+        @lines.each { |a, b| draw_line(view, a, b, BRACE_COLOR) }
+        if @hover
+          view.line_width = 3
+          draw_line(view, @hover[0], @hover[1], HOVER_COLOR)
         end
-
-        view.draw_points(pts, 10, 2, Sketchup::Color.new(*COLOR)) unless pts.empty?
-        @ip.draw(view) if @ip.display?
       end
 
       def getExtents
         bb = Geom::BoundingBox.new
-        @picks.each { |p| bb.add(p[:pt]) }
-        bb.add(@ip.position) if @ip&.valid?
+        (@refs + @lines + [@hover].compact).each { |a, b| bb.add(a, b) }
         bb
       end
 
       private
 
       def reset
-        @picks = []
-        @ip_ref = nil
+        @stage = :ref
+        @refs = []
+        @lines = []
+        @group = nil
+        @hover = nil
         update_status
       end
 
-      def update_status
-        prompts = PROMPTS[@mode]
-        Sketchup.status_text = "#{prompts[@picks.size] || prompts.last}   (Esc: 다시 시작)"
+      def add_brace(line)
+        @group = nil unless @group&.valid? # 실행 취소 등으로 지워졌으면 새 세트로
+        @lines = [] unless @group
+        candidate = @lines + [line]
+        mm = ->(ln) { ln.map { |p| [p.x.to_f, p.y.to_f, p.z.to_f].map { |v| v * MM_PER_INCH } } }
+        @group = PiperackBracing.build_set(candidate.map(&mm), @refs.map(&mm), @group)
+        @lines = candidate
+      rescue StandardError => e
+        UI.messagebox("브레이싱을 만들 수 없습니다.\n\n#{e.message}")
       end
 
-      # 클릭한 면의 법선(전역 좌표). 모서리·점에 스냅되면 nil
-      def pick_normal(ip)
-        face = ip.face
-        return nil unless face
+      # 커서 아래의 선(Edge)을 전역 좌표 [시작점, 끝점]으로
+      def pick_line(view, x, y)
+        ph = view.pick_helper
+        ph.do_pick(x, y)
+        ph.count.times do |i|
+          leaf = ph.leaf_at(i)
+          next unless leaf.is_a?(Sketchup::Edge)
 
-        n = face.normal.transform(ip.transformation)
-        return nil if n.length < 1e-9
+          tr = ph.transformation_at(i)
+          return [leaf.start.position.transform(tr), leaf.end.position.transform(tr)]
+        end
+        edge = ph.picked_edge
+        edge ? [edge.start.position, edge.end.position] : nil
+      end
 
-        n.normalize.to_a
+      def contains?(list, line)
+        list.any? do |a, b|
+          (a == line[0] && b == line[1]) || (a == line[1] && b == line[0])
+        end
+      end
+
+      def draw_line(view, a, b, rgb)
+        view.drawing_color = Sketchup::Color.new(*rgb)
+        view.draw(GL_LINES, [a, b])
+      end
+
+      def update_status
+        Sketchup.status_text =
+          if @stage == :ref
+            "1단계: 판때기 기준선 클릭 (#{@refs.size}/2)   Enter: 1개로 진행   Esc: 다시 시작"
+          else
+            "2단계: 브레이싱이 될 선 클릭 (#{@lines.size}개 생성됨)   Esc: 기준선부터 다시"
+          end
       end
     end
 
-    def start_tool(mode)
-      Sketchup.active_model.select_tool(BracingTool.new(mode))
+    def start_tool
+      Sketchup.active_model.select_tool(LineTool.new)
     end
 
     # =========================================================
@@ -860,7 +899,7 @@ module HyeRyeonTools
           data = JSON.parse(payload)
           save_settings(data['settings'] || {})
           section_info(settings) # 사용자 정의 치수 검증
-          start_tool(data['mode'])
+          start_tool
         rescue StandardError => e
           UI.messagebox("설정값을 확인하세요.\n\n#{e.message}")
         end
@@ -957,27 +996,23 @@ module HyeRyeonTools
               <div class="row"><label>접합(겹침) 길이</label><input type="number" id="conn_len" value="#{s['conn_len']}" step="10"><small>mm</small></div>
               <div class="row"><label>플레이트 여유폭</label><input type="number" id="edge" value="#{s['edge']}" step="5"><small>mm</small></div>
               <div class="row"><label>지지면 이격거리</label><input type="number" id="gap" value="#{s['gap']}" step="5"><small>mm</small></div>
-              <div class="hint">플레이트는 클릭한 H빔 면에 붙고, 브레이싱 각도에 맞춰 형상·각도가 자동으로 바뀝니다.</div>
+              <div class="row"><label>기준선 → 판때기 거리</label><input type="number" id="ref_offset" value="#{s['ref_offset']}" step="10"><small>mm</small></div>
+              <div class="hint">판때기는 기준선에 붙고, 브레이싱 각도에 맞춰 모양·각도가 자동으로 바뀝니다.<br>
+                기준선을 기둥 <b>면</b>에 그렸으면 0, 기둥 <b>중심선</b>에 그렸으면 H빔 춤의 절반(예: H-300 → 150)을 넣으세요.</div>
             </fieldset>
 
             <fieldset>
               <legend>브레이싱 생성</legend>
-              <div class="modes">
-                <div class="mode-btn" onclick="go('single')">#{mode_svg('single')}<b>단일</b><span>2점 클릭</span></div>
-                <div class="mode-btn" onclick="go('x')">#{mode_svg('x')}<b>X 브레이싱</b><span>대각 2점 클릭</span></div>
-                <div class="mode-btn" onclick="go('v')">#{mode_svg('v')}<b>V / 역V</b><span>끝-꼭짓점-끝 3점</span></div>
+              <div class="modes" style="grid-template-columns:1fr">
+                <div class="mode-btn" onclick="go()">#{mode_svg('x')}<b>선 선택해서 브레이싱 만들기</b><span>기준선 2개 → 브레이싱 선 클릭</span></div>
               </div>
-              <div class="row"><label>단일 브레이싱 평면</label>
-                <select id="plane">
-                  <option value="vertical" #{'selected' if s['plane'] != 'horizontal'}>수직 (입면 브레이싱)</option>
-                  <option value="horizontal" #{'selected' if s['plane'] == 'horizontal'}>수평 (평면 브레이싱)</option>
-                </select></div>
               <div class="hint">
-                · 기둥/거더의 <b>안쪽 플랜지 면</b>을 클릭하세요. 면을 클릭해야 플레이트 방향이 정확합니다.<br>
-                · 플랜지 폭 중앙(중점 스냅)을 찍으면 브레이싱이 부재 중심선에 맞습니다.<br>
-                · X : 왼쪽 기둥 위 → 오른쪽 기둥 아래 (나머지 두 모서리는 자동)<br>
-                · V : 기둥 위 → 거더 윗면 중앙 → 반대 기둥 위 / 역V : 기둥 아래 → 거더 아랫면 중앙 → 반대 기둥 아래<br>
-                · Esc 키로 다시 시작합니다.
+                <b>먼저 선을 그려 두세요</b> — 사각형(기둥·거더 위치)과 대각선(브레이싱 위치).<br>
+                ① <b style="color:#1e6ee6">판때기 기준선</b> 2개 클릭 (예: 양쪽 기둥 선) → 파란색 표시<br>
+                ② <b style="color:#dc2828">브레이싱이 될 선</b> 클릭 → 바로 생성. 계속 클릭하면 한 세트로 합쳐집니다.<br>
+                &nbsp;&nbsp;· X : 대각선 2개 클릭 (교차재는 판때기 양면에 엇갈려 붙음)<br>
+                &nbsp;&nbsp;· V / 역V : 두 사선 클릭 (꼭짓점 판때기 1장, 이등분선에 직각)<br>
+                · Esc : 기준선부터 다시 &nbsp;/&nbsp; Enter : 기준선 1개만으로 진행
               </div>
             </fieldset>
 
@@ -992,7 +1027,7 @@ module HyeRyeonTools
               return {
                 section: val('section'), custom_a: val('custom_a'), custom_b: val('custom_b'), custom_t: val('custom_t'),
                 gusset_t: val('gusset_t'), conn_len: val('conn_len'), edge: val('edge'), gap: val('gap'),
-                plane: val('plane'),
+                ref_offset: val('ref_offset'),
                 flip_leg: document.getElementById('flip_leg').checked,
                 flip_side: document.getElementById('flip_side').checked
               };
@@ -1001,7 +1036,7 @@ module HyeRyeonTools
               document.getElementById('custom').style.display = val('section') === '#{CUSTOM_SECTION}' ? 'block' : 'none';
             }
             function saveOnly(){ sketchup.save_settings(JSON.stringify(collect())); }
-            function go(mode){ sketchup.start_tool(JSON.stringify({ mode: mode, settings: collect() })); }
+            function go(){ sketchup.start_tool(JSON.stringify({ settings: collect() })); }
             toggleCustom();
           </script>
         </body></html>
@@ -1133,9 +1168,7 @@ module HyeRyeonTools
       submenu = UI.menu('Extensions').add_submenu(PLUGIN_NAME)
       submenu.add_item(cmd)
       submenu.add_separator
-      submenu.add_item('단일 브레이싱 (2점)') { start_tool('single') }
-      submenu.add_item('X 브레이싱 (대각 2점)') { start_tool('x') }
-      submenu.add_item('V / 역V 브레이싱 (3점)') { start_tool('v') }
+      submenu.add_item('선 선택해서 브레이싱 만들기') { start_tool }
       submenu.add_separator
       submenu.add_item('물량 산출') { show_quantity_panel('model') }
 

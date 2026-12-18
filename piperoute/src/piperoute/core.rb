@@ -11,7 +11,15 @@
   plan/temp_dims
   plan/planner
   check/inspector
+  inline/matcher
   engine
+  mesh/mesh
+  mesh/shapes
+  build/parts
+  export/zip_writer
+  export/xlsx_writer
+  mto/report
+  gen/generator
   db/csv_reader
   db/schema
   db/company_db

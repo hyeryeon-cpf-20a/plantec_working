@@ -17,8 +17,31 @@ module HyeRyeonTools
           reducer_type: :con,         # :con / :ecc
           ecc_flat: :fot,             # 편심일 때 :fot / :fob
           end_flanges: false,         # 끝점 플랜지 일괄
-          min_pipe_len: 0.0           # 이보다 짧은 직관은 '직관 부족'
+          min_pipe_len: 0.0,          # 이보다 짧은 직관은 '직관 부족'
+          vertical_handle: '+Y',      # 수직관 밸브 손잡이 기본 방향 (+X/-X/+Y/-Y)
+          anchor_tol: 50.0,           # 인라인 기록 자리 찾기 허용거리 (기준점이 이만큼 안에 있어야 함)
+          detail: 'simple'            # 형상 상세도 simple / detailed
         }.freeze
+
+        SYMBOL_KEYS = %i[elbow_radius reducer_type ecc_flat].freeze
+
+        # 프로젝트 설정(JSON, 문자열 값)에서 만든다. 모르는 키·잘못된 값은 무시하고 기본값
+        def self.from_h(hash)
+          opts = {}
+          (hash || {}).each do |k, v|
+            key = k.to_sym
+            next unless DEFAULTS.key?(key)
+
+            dflt = DEFAULTS[key]
+            opts[key] = if v.nil? || v.to_s.strip.empty? then dflt
+                        elsif SYMBOL_KEYS.include?(key) then v.to_s.downcase.to_sym
+                        elsif dflt.is_a?(Float) then Float(v, exception: false) || dflt
+                        elsif dflt == true || dflt == false then [true, 'true', 'Y', 'y', '1', 1].include?(v)
+                        else v.to_s
+                        end
+          end
+          new(**opts)
+        end
 
         attr_reader(*DEFAULTS.keys)
 

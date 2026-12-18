@@ -22,6 +22,7 @@ module HyeRyeonTools
           UNASSIGNED = Fluid.new(code: '', name: '미지정', color: [160, 160, 160], tag: 'PR-유체-미지정')
 
           attr_reader :fluids, :spec_codes, :engine
+          attr_writer :engine
           attr_accessor :line_format, :seq
 
           def self.empty

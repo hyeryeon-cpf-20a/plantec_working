@@ -60,6 +60,23 @@ module HyeRyeonTools
 
           def od(size) = @db.pipe(@class_id, size)&.fetch(:od)
 
+          def component_type(type_id) = @db.component_type(type_id)
+
+          # 밸브·부품 치수 (스펙의 플랜지 등급 우선, 없으면 다른 등급 값으로 대체하고 substituted=true)
+          def component(type_id, size)
+            ca = @db.class_at(@class_id, size)
+            row, sub = @db.component_dim(type_id, size, rating: ca&.flange_rating)
+            row && { ftf: row[:ftf], row: row, substituted: sub }
+          end
+
+          def gasket(size)
+            ca = @db.class_at(@class_id, size) or return nil
+            return nil unless ca.flange_std && ca.gasket_type
+
+            row = @db.gasket(ca.flange_std, ca.flange_rating, ca.gasket_type, size) or return nil
+            row[:thk] ? { thk: row[:thk], row: row } : nil
+          end
+
           private
 
           def fit(ca, type, dn1, dn2 = nil)
@@ -79,6 +96,9 @@ module HyeRyeonTools
           def reducer(*) = nil
           def flange(*) = nil
           def od(*) = nil
+          def component_type(*) = nil
+          def component(*) = nil
+          def gasket(*) = nil
         end
 
         # 선마다 배관 스펙이 다를 수 있으므로 선 → 스펙별 공급자로 연결한다.

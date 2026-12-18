@@ -75,8 +75,27 @@ module HyeRyeonTools
 
           def flange(size)
             y = WN150_Y[size] or return nil
-            { len: y }
+            { len: y, row: { type: 'WN', bolt_n: 8, bolt_size: '5/8"', bolt_len: nil } }
           end
+
+          # 테스트용 부품 종류·치수 (면간거리 = 사이즈 × 2 + 30, 웨이퍼 = 50)
+          TYPES = {
+            'GATE' => { type_id: 'GATE', name: '게이트밸브', placement: 'INLINE', shape: 'gate', flanged_default: true },
+            'BALL_SW' => { type_id: 'BALL_SW', name: '소켓 볼밸브', placement: 'INLINE', shape: 'ball', flanged_default: false },
+            'BFV' => { type_id: 'BFV', name: '버터플라이밸브', placement: 'WAFER', shape: 'butterfly', flanged_default: false },
+            'FJOINT' => { type_id: 'FJOINT', name: '플랜지이음', placement: 'FLANGE_JOINT', shape: 'none', flanged_default: true },
+            'ANGLE' => { type_id: 'ANGLE', name: '앵글밸브', placement: 'ANGLE', shape: 'angle', flanged_default: true }
+          }.freeze
+
+          def component_type(type_id) = TYPES[type_id]
+
+          def component(type_id, size)
+            t = TYPES[type_id] or return nil
+            ftf = t[:placement] == 'WAFER' ? 50.0 : (size * 2.0) + 30.0
+            { ftf: ftf, row: { ftf: ftf, weight: nil }, substituted: false }
+          end
+
+          def gasket(size) = NPS[size] ? { thk: 3.0, row: { gasket_type: 'SPW' } } : nil
         end
       end
     end

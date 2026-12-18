@@ -1,0 +1,15 @@
+# frozen_string_literal: true
+
+# PipeRoute 계산 엔진 (순수 Ruby, SketchUp API 없음). 이 파일 하나만 require하면 된다.
+%w[
+  geom/vec3
+  settings
+  graph/edge_info
+  graph/collector
+  graph/network
+  graph/analysis
+  plan/temp_dims
+  plan/planner
+  check/inspector
+  engine
+].each { |f| require File.join(__dir__, 'core', f) }

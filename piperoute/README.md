@@ -1,0 +1,24 @@
+# PipeRoute 배관 플러그인 (SketchUp 2024+)
+
+S-plus를 대체하는 SketchUp 배관 플러그인. 설계는 [docs/DESIGN.md](docs/DESIGN.md).
+
+## 진행 상황
+| 단계 | 내용 | 상태 |
+|---|---|---|
+| 1 | 경로 엔진 (연결 수집, 그래프, 점 판정, 자동 피팅 계획, 중심선 검사) | 완료 — [체크리스트](docs/CHECKLIST_phase1.md) |
+| 2 | 회사 DB(CSV) 로더 + 초기 데이터, 라인번호 해석, 프로젝트 설정 | 예정 |
+| 3 | 형상 생성·재생성, 사양 지정, 메뉴·툴바 | 예정 |
+| 4 | 인라인 부품 | 예정 |
+| 5 | 물량(MTO), 엑셀 출력 | 예정 |
+| 6 | .rbz 패키징 | 예정 |
+
+## 폴더
+- `src/` — 플러그인 코드 (`piperoute/core` = 순수 Ruby 엔진, `piperoute/su` = SketchUp API 부분)
+- `test/` — 순수 Ruby 테스트 (minitest, 개발용)
+- `sketchup_scripts/` — SketchUp Ruby 콘솔에서 실행하는 확인·예제 스크립트
+- `docs/` — 설계안, 단계별 체크리스트
+
+## 테스트 실행 (개발용, Ruby 3.2+)
+```bash
+ruby tools/run_tests.rb
+```

@@ -1,0 +1,5 @@
+{
+  "separator": "-",
+  "fields": ["size", "fluid", "seq", "spec"],
+  "size_style": "inch"
+}

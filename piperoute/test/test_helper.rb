@@ -33,6 +33,14 @@ module PRTest
     PR::Engine.run(edges, dims: PR::Plan::TempDims.new, settings: settings, **opts)
   end
 
+  DB_DIR = File.expand_path('../src/piperoute/db', __dir__)
+  TEMPLATE_DIR = File.expand_path('../src/piperoute/templates', __dir__)
+
+  # 플러그인에 들어 있는 회사 DB (한 번만 읽음)
+  def company_db = (PRTest.instance_variable_get(:@db) || PRTest.instance_variable_set(:@db, PR::DB::CompanyDB.load(DB_DIR)))
+
+  def project_settings = PR::Project::ProjectSettings.from_template(TEMPLATE_DIR)
+
   def of_kind(result, kind) = result.placements.select { |p| p.kind == kind }
   def issue_kinds(result) = result.issues.map(&:kind)
   def node_kinds(result) = result.analysis.nodes.values.map(&:kind).tally

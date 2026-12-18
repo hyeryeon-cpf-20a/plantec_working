@@ -21,7 +21,8 @@ module HyeRyeonTools
 
         module_function
 
-        def run(edge_infos, dims:, settings: EngineSettings.new, unset: [], open_end_points: [], flange_points: {})
+        def run(edge_infos, dims:, settings: EngineSettings.new, unset: [], open_end_points: [], flange_points: {},
+                extra_issues: [])
           net = Graph::Network.build(edge_infos, tol: settings.merge_tol)
           open_nodes = open_end_points.filter_map { |p| net.find_node(p) }
           flange_nodes = {}
@@ -30,7 +31,8 @@ module HyeRyeonTools
           analysis = Graph::Analysis.new(net, settings, open_end_nodes: open_nodes)
           planner = Plan::Planner.new(analysis, dims, settings, flange_nodes: flange_nodes).plan
 
-          issues = analysis.issues + planner.issues + Check::Inspector.new(net, analysis, settings, unset: unset).run
+          issues = analysis.issues + planner.issues + extra_issues +
+                   Check::Inspector.new(net, analysis, settings, unset: unset).run
           issues.sort_by! { |i| [SEVERITY_ORDER[i.severity], i.kind.to_s] }
           Result.new(network: net, analysis: analysis, planner: planner, issues: issues)
         end

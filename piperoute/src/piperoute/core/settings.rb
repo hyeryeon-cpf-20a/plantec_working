@@ -13,7 +13,7 @@ module HyeRyeonTools
           std_angle_tol_deg: 0.5,     # 90°/45° 표준 엘보로 볼 허용 각도
           tee_angle_tol_deg: 1.0,     # 티 직각/일직선 허용 각도
           pass_dev_warn: 1.0,         # 일직선 통과점이 직관 직선에서 벗어난 거리 경고
-          elbow_radius: :lr,          # :lr / :sr
+          elbow_radius: nil,          # nil = 배관 스펙 기본값 / :lr / :sr
           reducer_type: :con,         # :con / :ecc
           ecc_flat: :fot,             # 편심일 때 :fot / :fob
           end_flanges: false,         # 끝점 플랜지 일괄

@@ -55,6 +55,11 @@ module HyeRyeonTools
 
           def size_of(link_id) = @net.link(link_id).size
 
+          # 선마다 배관 스펙이 다를 수 있으므로 치수 공급자를 선 기준으로 고른다
+          def dims_for(link_id)
+            @dims.respond_to?(:for_link) ? @dims.for_link(@net.link(link_id).info) : @dims
+          end
+
           def plan_node(info)
             case info.kind
             when :end then plan_end(info)
@@ -71,14 +76,15 @@ module HyeRyeonTools
 
             lid = info.link_ids.first
             size = size_of(lid)
-            d = @dims.flange(size)
-            return missing(info, "#{size} 플랜지") unless d
+            dims = dims_for(lid)
+            d = dims.flange(size)
+            return missing(info, "#{size} 플랜지", dims) unless d
 
             v = info.pos
             u = dir(info.id, lid)
             @occ[[info.id, lid]] = d[:len]
-            add(kind: :flange, subtype: 'WN', size1: size, origin: v, xaxis: u, yaxis: u.any_perpendicular,
-                length: d[:len], ports: [v, v + (u * d[:len])], info: info)
+            add(kind: :flange, subtype: d[:row] ? d[:row][:type] : 'WN', size1: size, origin: v, xaxis: u, yaxis: u.any_perpendicular,
+                length: d[:len], ports: [v, v + (u * d[:len])], info: info, dims: dims)
           end
 
           def plan_bend(info, reduce: false)
@@ -91,32 +97,35 @@ module HyeRyeonTools
             u1 = dir(info.id, a)
             u2 = dir(info.id, b)
             theta = 180.0 - Geom.deg(u1.angle_to(u2))
-            el = elbow_dims(size, theta)
-            return missing(info, "#{size} 엘보") unless el
+            dims = dims_for(a)
+            el = elbow_dims(dims, size, theta)
+            return missing(info, "#{size} 엘보", dims) unless el
 
             len = el[:a]
             @occ[[info.id, a]] = len
             @occ[[info.id, b]] = len
             yaxis = (u2 - (u1 * u1.dot(u2))).normalize
             add(kind: :elbow, subtype: el[:subtype], size1: size, angle: theta, origin: v, xaxis: u1, yaxis: yaxis,
-                length: len, ports: [v + (u1 * len), v + (u2 * len)], info: info, data: { r: el[:r] })
+                length: len, ports: [v + (u1 * len), v + (u2 * len)], info: info, data: { r: el[:r] }, dims: dims)
             plan_reducer(info, b, a, len) if reduce
           end
 
-          # 표준 각도면 DB 값, 그 밖의 각도는 90° 엘보를 잘라 씀: A = R·tan(θ/2)
-          def elbow_dims(size, theta)
-            radius = @st.elbow_radius
+          # 표준 각도면 DB 값, 그 밖의 각도(또는 45° 값이 없는 사이즈)는 90° 엘보를 잘라 씀: A = R·tan(θ/2)
+          # 엘보 반경: 엔진 설정에 지정이 있으면 그것, 없으면 배관 스펙 기본값, 그것도 없으면 LR
+          def elbow_dims(dims, size, theta)
+            radius = @st.elbow_radius ||
+                     (dims.respond_to?(:elbow_radius) ? dims.elbow_radius(size) : nil) || :lr
             tag = radius == :sr ? 'SR' : 'LR'
             tol = @st.std_angle_tol_deg
             if (theta - 90.0).abs <= tol
-              d = @dims.elbow(size, radius: radius, angle: 90) or return nil
+              d = dims.elbow(size, radius: radius, angle: 90) or return nil
               return { a: d[:a], r: d[:r], subtype: "ELL90_#{tag}" }
             end
             if (theta - 45.0).abs <= tol
-              d = @dims.elbow(size, radius: radius, angle: 45) or return nil
-              return { a: d[:a], r: d[:r], subtype: "ELL45_#{tag}" }
+              d = dims.elbow(size, radius: radius, angle: 45)
+              return { a: d[:a], r: d[:r], subtype: "ELL45_#{tag}" } if d
             end
-            d = @dims.elbow(size, radius: radius, angle: 90) or return nil
+            d = dims.elbow(size, radius: radius, angle: 90) or return nil
             { a: d[:r] * Math.tan(Geom.rad(theta) / 2.0), r: d[:r], subtype: "ELL90_#{tag}_CUT" }
           end
 
@@ -124,8 +133,9 @@ module HyeRyeonTools
           def plan_reducer(info, small_link, big_link, offset)
             big = size_of(big_link)
             small = size_of(small_link)
-            d = @dims.reducer(big, small)
-            return missing(info, "#{big}×#{small} 리듀서") unless d
+            dims = dims_for(big_link)
+            d = dims.reducer(big, small)
+            return missing(info, "#{big}×#{small} 리듀서", dims) unless d
 
             v = info.pos
             u = dir(info.id, small_link)
@@ -136,7 +146,7 @@ module HyeRyeonTools
             add(kind: :reducer, subtype: subtype, size1: big, size2: small, origin: v + (u * offset), xaxis: u,
                 yaxis: u.any_perpendicular, length: d[:h],
                 ports: [v + (u * offset), v + (u * (offset + d[:h]))], info: info,
-                line_key: @an.line_of[big_link])
+                line_key: @an.line_of[big_link], dims: dims)
           end
 
           def plan_tee(info)
@@ -144,8 +154,9 @@ module HyeRyeonTools
             br = info.branch
             hs = size_of(h1)
             bs = size_of(br)
-            d = @dims.tee(hs, bs)
-            return missing(info, "#{hs}×#{bs} 티") unless d
+            dims = dims_for(h1)
+            d = dims.tee(hs, bs)
+            return missing(info, "#{hs}×#{bs} 티", dims) unless d
 
             v = info.pos
             uh1 = dir(info.id, h1)
@@ -158,7 +169,7 @@ module HyeRyeonTools
             add(kind: :tee, subtype: hs == bs ? 'TEE_EQ' : 'TEE_RED', size1: hs, size2: bs, origin: v,
                 xaxis: uh1, yaxis: yaxis, length: d[:c],
                 ports: [v + (uh1 * d[:c]), v + (uh2 * d[:c]), v + (ub * d[:m])], info: info,
-                data: { branch_len: d[:m], branch_line: @an.line_of[br] })
+                data: { branch_len: d[:m], branch_line: @an.line_of[br] }, dims: dims)
           end
 
           def plan_run(run)
@@ -191,19 +202,27 @@ module HyeRyeonTools
             p1 = pos(e) + (ue * oe)
             @placements << Placement.new(kind: :pipe, subtype: 'PIPE', size1: run.size, origin: p0, xaxis: us,
                                          yaxis: us.any_perpendicular, length: len, ports: [p0, p1],
-                                         line_key: run.line_key, run_id: run.id)
+                                         line_key: run.line_key, run_id: run.id,
+                                         data: class_data(dims_for(run.link_ids.first)))
           end
 
           def add(kind:, subtype:, size1:, origin:, xaxis:, yaxis:, length:, ports:, info:, size2: nil, angle: nil,
-                  data: {}, line_key: nil)
+                  data: {}, line_key: nil, dims: nil)
             @placements << Placement.new(kind: kind, subtype: subtype, size1: size1, size2: size2, angle: angle,
                                          origin: origin, xaxis: xaxis, yaxis: yaxis, length: length, ports: ports,
-                                         line_key: line_key || info.owner_line, node_id: info.id, data: data)
+                                         line_key: line_key || info.owner_line, node_id: info.id,
+                                         data: class_data(dims).merge(data))
           end
 
-          def missing(info, what)
+          def class_data(dims)
+            dims.respond_to?(:class_id) && dims.class_id ? { class_id: dims.class_id } : {}
+          end
+
+          def missing(info, what, dims = nil)
+            where = dims.respond_to?(:label) ? "(#{dims.label})" : ''
             @issues << Graph::Issue.new(kind: :no_dims, severity: :error, pos: info.pos, node_id: info.id,
-                                        link_ids: info.link_ids, message: "치수 DB에 #{what} 값이 없어 건너뜁니다")
+                                        link_ids: info.link_ids,
+                                        message: "치수 DB#{where}에 #{what} 값이 없어 건너뜁니다")
             nil
           end
         end

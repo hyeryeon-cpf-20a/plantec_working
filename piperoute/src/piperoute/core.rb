@@ -12,4 +12,11 @@
   plan/planner
   check/inspector
   engine
+  db/csv_reader
+  db/schema
+  db/company_db
+  db/class_dims
+  project/line_number
+  project/settings
+  project/resolver
 ].each { |f| require File.join(__dir__, 'core', f) }

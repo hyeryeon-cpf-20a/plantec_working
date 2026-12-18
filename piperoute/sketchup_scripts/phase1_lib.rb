@@ -54,9 +54,10 @@ module HyeRyeonTools
         ents.add_faces_from_mesh(mesh, 12, mat) # 12 = 부드럽게(AUTO_SOFTEN|SMOOTH_SOFT_EDGES)
       end
 
-      def draw_placement(ents, pl, dims, model)
+      # od_for: ->(placement, size) { 외경 mm 또는 nil }
+      def draw_placement(ents, pl, od_for, model)
         mat = material(model, pl.kind)
-        r1 = (dims.od(pl.size1) || pl.size1.to_f) / 2.0
+        r1 = (od_for.call(pl, pl.size1) || pl.size1.to_f) / 2.0
         case pl.kind
         when :pipe
           add_sweep(ents, pl.ports, [pl.xaxis, pl.xaxis], [r1, r1], pl.xaxis.any_perpendicular, mat)
@@ -69,12 +70,12 @@ module HyeRyeonTools
           end
           add_sweep(ents, pts, axes, [r1] * pts.size, pl.xaxis.cross(pl.yaxis), mat)
         when :tee
-          r2 = (dims.od(pl.size2) || pl.size2.to_f) / 2.0
+          r2 = (od_for.call(pl, pl.size2) || pl.size2.to_f) / 2.0
           hx = (pl.ports[1] - pl.ports[0]).normalize
           add_sweep(ents, pl.ports[0, 2], [hx, hx], [r1, r1], pl.yaxis, mat)
           add_sweep(ents, [pl.origin, pl.ports[2]], [pl.yaxis, pl.yaxis], [r2, r2], pl.xaxis, mat)
         when :reducer
-          r2 = (dims.od(pl.size2) || pl.size2.to_f) / 2.0
+          r2 = (od_for.call(pl, pl.size2) || pl.size2.to_f) / 2.0
           add_sweep(ents, pl.ports, [pl.xaxis, pl.xaxis], [r1, r2], pl.yaxis, mat)
         when :flange
           face = pl.ports[0]
@@ -82,6 +83,29 @@ module HyeRyeonTools
           add_sweep(ents, [face + (pl.xaxis * 20.0), pl.ports[1]], [pl.xaxis, pl.xaxis], [r1 * 1.3, r1],
                     pl.yaxis, mat)
         end
+      end
+
+      def report(result, res, t_engine, t_total)
+        counts = result.placements.map(&:kind).tally
+        names = { pipe: '직관', elbow: '엘보', tee: '티', reducer: '리듀서', flange: '플랜지' }
+        lines = []
+        lines << "대상 선 #{res.included.size}개 (무시한 면 경계선·숨긴 선 #{res.ignored.size}개)"
+        lines << "라인 #{result.analysis.lines.size}개, 직관 구간 #{result.analysis.runs.size}개"
+        lines << ('부품: ' + counts.map { |k, n| "#{names[k] || k} #{n}" }.join(', '))
+        sev = result.issues.map(&:severity).tally
+        lines << "확인표시: 오류 #{sev[:error] || 0}, 주의 #{sev[:warning] || 0}, 참고 #{sev[:notice] || 0}"
+        lines << format('엔진 %.2f초, 전체 %.2f초', t_engine, t_total)
+
+        puts '=' * 60
+        puts '[PipeRoute 1단계 엔진 확인]'
+        lines.each { |l| puts l }
+        result.issues.each { |i| puts "  #{SEV_LABEL[i.severity]} #{i.message}  @ #{i.pos}" }
+        puts '-- 직관 구간 --'
+        result.run_infos.each do |ri|
+          puts format('  %s %s DN%s 중심선 %.1f mm, 부품 점유 %.1f + %.1f, 직관 %.1f mm',
+                      ri.run.id, ri.run.line_key, ri.run.size, ri.total, ri.occ_start, ri.occ_end, ri.pipe_len)
+        end
+        UI.messagebox(lines.join("\n") + "\n\n자세한 내용은 Ruby 콘솔(창 > Ruby 콘솔)을 보세요.")
       end
 
       def draw_issues(ents, issues)

@@ -67,7 +67,8 @@ module HyeRyeonTools
           erase_named(ents, MARKER_NAME)
           grp = ents.add_group
           grp.name = PREVIEW_NAME
-          result.placements.each { |pl| draw_placement(grp.entities, pl, dims, model) }
+          od_for = ->(_pl, size) { dims.od(size) }
+          result.placements.each { |pl| draw_placement(grp.entities, pl, od_for, model) }
           unless result.issues.empty?
             mk = ents.add_group
             mk.name = MARKER_NAME
@@ -83,29 +84,6 @@ module HyeRyeonTools
         end
 
         report(result, res, t_engine, Time.now - t0)
-      end
-
-      def report(result, res, t_engine, t_total)
-        counts = result.placements.map(&:kind).tally
-        names = { pipe: '직관', elbow: '엘보', tee: '티', reducer: '리듀서', flange: '플랜지' }
-        lines = []
-        lines << "대상 선 #{res.included.size}개 (무시한 면 경계선·숨긴 선 #{res.ignored.size}개)"
-        lines << "라인 #{result.analysis.lines.size}개, 직관 구간 #{result.analysis.runs.size}개"
-        lines << ('부품: ' + counts.map { |k, n| "#{names[k] || k} #{n}" }.join(', '))
-        sev = result.issues.map(&:severity).tally
-        lines << "확인표시: 오류 #{sev[:error] || 0}, 주의 #{sev[:warning] || 0}, 참고 #{sev[:notice] || 0}"
-        lines << format('엔진 %.2f초, 전체 %.2f초', t_engine, t_total)
-
-        puts '=' * 60
-        puts '[PipeRoute 1단계 엔진 확인]'
-        lines.each { |l| puts l }
-        result.issues.each { |i| puts "  #{SEV_LABEL[i.severity]} #{i.message}  @ #{i.pos}" }
-        puts '-- 직관 구간 --'
-        result.run_infos.each do |ri|
-          puts format('  %s %s DN%s 중심선 %.1f mm, 부품 점유 %.1f + %.1f, 직관 %.1f mm',
-                      ri.run.id, ri.run.line_key, ri.run.size, ri.total, ri.occ_start, ri.occ_end, ri.pipe_len)
-        end
-        UI.messagebox(lines.join("\n") + "\n\n자세한 내용은 Ruby 콘솔(창 > Ruby 콘솔)을 보세요.")
       end
     end
   end

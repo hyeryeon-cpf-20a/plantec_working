@@ -1,0 +1,4 @@
+﻿class_id,dn_from,dn_to,thk_class,joint_id,flange_type,elbow_default,source,status,note
+#스펙ID,시작DN,끝DN,두께등급,접합,플랜지형식,엘보기본,출처,확인상태,비고
+CS150-SCH40,15,40,SCH80,,,,회사 기본 예시,대표값,소구경은 SCH80 (예시 — 회사 기준에 맞게 수정)
+CS150-SCH40,300,600,STD,,,,회사 기본 예시,대표값,DN300 이상 STD (예시)

@@ -1,0 +1,14 @@
+﻿material_id,fitting,flange,bolt,nut,gasket,valve_body,source,status,note
+#관재질ID,피팅재질,플랜지재질,볼트,너트,가스켓,밸브몸체,출처,확인상태,비고
+A106B,A234 WPB,A105,A193 B7,A194 2H,SPW 304/흑연,A216 WCB,ASTM/KS 관용 대응,대표값,
+A53B,A234 WPB,A105,A193 B7,A194 2H,SPW 304/흑연,A216 WCB,ASTM/KS 관용 대응,대표값,
+A312-304,A403 WP304,A182 F304,A193 B8,A194 8,SPW 304/흑연,A351 CF8,ASTM/KS 관용 대응,대표값,
+A312-316,A403 WP316,A182 F316,A193 B8M,A194 8M,SPW 316/흑연,A351 CF8M,ASTM/KS 관용 대응,대표값,
+SPP,KS B 1541 PG370,KS D 3503 SS275,SS275,SS275,비석면 시트,GC200,ASTM/KS 관용 대응,대표값,KS 재질 대응은 회사 기준 확인 필요
+SPPS380,KS B 1541 PG370,KS D 3503 SS275,SS275,SS275,비석면 시트,SCPH2,ASTM/KS 관용 대응,대표값,KS 재질 대응은 회사 기준 확인 필요
+STS304TP,KS B 1541 STS304,STS304,STS304,STS304,비석면 시트,SCS13,ASTM/KS 관용 대응,대표값,
+PVC,PVC 이음관,"","","","",PVC,ASTM/KS 관용 대응,대표값,
+UPVC,UPVC 이음관,"","","","",UPVC,ASTM/KS 관용 대응,대표값,
+PP,PP 이음관,"","","","",PP,ASTM/KS 관용 대응,대표값,
+HDPE,PE100 이음관,"","","","","",ASTM/KS 관용 대응,대표값,
+FRP,FRP 이음관,"","","","","",ASTM/KS 관용 대응,대표값,

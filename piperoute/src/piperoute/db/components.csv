@@ -1,0 +1,16 @@
+﻿type_id,name,placement,shape,flanged_default,handle,tag,mto_group,lib_file,source,status,note
+#종류ID,이름,배치방식,형상,플랜지기본포함,손잡이,태그,물량분류,라이브러리파일,출처,확인상태,비고
+GATE,게이트밸브,INLINE,gate,Y,WHEEL,PR-밸브부품,밸브,GATE_{dn}_{rating}.skp,플러그인 기본 정의,대표값,
+GLOBE,글로브밸브,INLINE,globe,Y,WHEEL,PR-밸브부품,밸브,GLOBE_{dn}_{rating}.skp,플러그인 기본 정의,대표값,
+PLUG,플러그밸브,INLINE,plug,Y,LEVER,PR-밸브부품,밸브,PLUG_{dn}_{rating}.skp,플러그인 기본 정의,대표값,
+BALL,볼밸브,INLINE,ball,Y,LEVER,PR-밸브부품,밸브,BALL_{dn}_{rating}.skp,플러그인 기본 정의,대표값,
+CHECK,체크밸브,INLINE,check,Y,NONE,PR-밸브부품,밸브,CHECK_{dn}_{rating}.skp,플러그인 기본 정의,대표값,
+NEEDLE,니들밸브,INLINE,needle,N,KNOB,PR-밸브부품,밸브,NEEDLE_{dn}_{rating}.skp,플러그인 기본 정의,대표값,
+YSTR,Y형스트레이너,INLINE,y_strainer,Y,NONE,PR-밸브부품,기타부품,YSTR_{dn}_{rating}.skp,플러그인 기본 정의,대표값,
+TSTR,T형(바스켓)스트레이너,INLINE,t_strainer,Y,NONE,PR-밸브부품,기타부품,TSTR_{dn}_{rating}.skp,플러그인 기본 정의,대표값,
+EXPJ,익스펜션조인트,INLINE,expansion,Y,NONE,PR-밸브부품,기타부품,EXPJ_{dn}_{rating}.skp,플러그인 기본 정의,대표값,
+BFV,버터플라이밸브,WAFER,butterfly,N,LEVER,PR-밸브부품,밸브,BFV_{dn}_{rating}.skp,플러그인 기본 정의,대표값,
+WCHECK,웨이퍼체크밸브,WAFER,wafer_check,N,NONE,PR-밸브부품,밸브,WCHECK_{dn}_{rating}.skp,플러그인 기본 정의,대표값,
+ANGLE,앵글밸브,ANGLE,angle,Y,WHEEL,PR-밸브부품,밸브,ANGLE_{dn}_{rating}.skp,플러그인 기본 정의,대표값,
+DAMPER,원형댐퍼,DUCT,damper,N,LEVER,PR-밸브부품,기타부품,DAMPER_{dn}_{rating}.skp,플러그인 기본 정의,대표값,
+FJOINT,플랜지이음,FLANGE_JOINT,none,Y,NONE,PR-밸브부품,플랜지,FJOINT_{dn}_{rating}.skp,플러그인 기본 정의,대표값,

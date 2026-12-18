@@ -44,6 +44,8 @@ module HyeRyeonTools
 
           def od(size) = OD[size]
 
+          def label = '1단계 임시 치수표'
+
           def elbow(size, radius: :lr, angle: 90)
             nps = NPS[size] or return nil
             if radius == :sr

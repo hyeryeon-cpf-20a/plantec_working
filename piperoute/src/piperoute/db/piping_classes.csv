@@ -1,0 +1,12 @@
+﻿class_id,name,material_id,pipe_std,fitting_std,flange_std,thk_class,joint_id,flange_rating,flange_type,elbow_default,reducer_default,fittings_allowed,gasket_type,dn_min,dn_max,source,status,note
+#스펙ID,이름,재질ID,관치수체계,피팅치수체계,플랜지체계,두께등급,접합,플랜지등급,플랜지형식,엘보기본,리듀서기본,사용가능피팅,가스켓,최소DN,최대DN,출처,확인상태,비고
+CS150-SCH40,탄소강 150# SCH40 맞대기,A106B,ASME_B36.10,ASME_B16.9,ASME_B16.5,SCH40,BW,150,WN,LR,CON,ELL90_LR;ELL45_LR;ELL90_SR;TEE_EQ;TEE_RED;RED_CON;RED_ECC;CAP,SPW,15,600,회사 기본 예시 스펙 (수정해서 사용),대표값,
+CS300-SCH80,탄소강 300# SCH80 맞대기,A106B,ASME_B36.10,ASME_B16.9,ASME_B16.5,SCH80,BW,300,WN,LR,CON,ELL90_LR;ELL45_LR;ELL90_SR;TEE_EQ;TEE_RED;RED_CON;RED_ECC;CAP,SPW,15,600,회사 기본 예시 스펙 (수정해서 사용),대표값,
+SS150-10S,스테인리스 150# 10S 맞대기,A312-304,ASME_B36.19,ASME_B16.9,ASME_B16.5,10S,BW,150,WN,LR,CON,ELL90_LR;ELL45_LR;ELL90_SR;TEE_EQ;TEE_RED;RED_CON;RED_ECC;CAP,SPW,15,600,회사 기본 예시 스펙 (수정해서 사용),대표값,
+KS-SPP-10K,KS 배관용 탄소강관 SPP 10K,SPP,KS_D3507,ASME_B16.9,KS_B1503,SPP,BW,10K,SO,LR,CON,ELL90_LR;ELL45_LR;ELL90_SR;TEE_EQ;TEE_RED;RED_CON;RED_ECC;CAP,NA,15,600,회사 기본 예시 스펙 (수정해서 사용),대표값,피팅 중심~끝 치수는 B16.9 값 사용 (KS B 1541·JIS B 2312와 같은 치수 체계)
+KS-SPPS40-10K,KS 압력배관용 SPPS Sch40 10K,SPPS380,KS_D3562,ASME_B16.9,KS_B1503,SCH40,BW,10K,SO,LR,CON,ELL90_LR;ELL45_LR;ELL90_SR;TEE_EQ;TEE_RED;RED_CON;RED_ECC;CAP,NA,15,600,회사 기본 예시 스펙 (수정해서 사용),대표값,피팅 중심~끝 치수는 B16.9 값 사용 (KS B 1541·JIS B 2312와 같은 치수 체계)
+KS-STS10S-10K,KS 스테인리스 STS304TP 10S 10K,STS304TP,KS_D3576,ASME_B16.9,KS_B1503,10S,BW,10K,SO,LR,CON,ELL90_LR;ELL45_LR;ELL90_SR;TEE_EQ;TEE_RED;RED_CON;RED_ECC;CAP,NA,15,600,회사 기본 예시 스펙 (수정해서 사용),대표값,피팅 중심~끝 치수는 B16.9 값 사용 (KS B 1541·JIS B 2312와 같은 치수 체계)
+PVC-VG1,경질 PVC VG1 접착,PVC,KS_M3401,KS_M3401_FIT,"",VG1,SOLVENT,"","",LR,CON,ELL90_LR;ELL45_LR;TEE_EQ;TEE_RED;RED_CON,"",15,300,회사 기본 예시 스펙 (수정해서 사용),대표값,피팅 치수 미입력 — fittings.csv에 입력해야 엘보·티를 만들 수 있음
+PE-SDR11,HDPE PE100 SDR11 맞대기 융착,HDPE,ISO_4427,ISO_PE_FIT,"",SDR11,FUSION_BUTT,"","",LR,CON,ELL90_LR;ELL45_LR;TEE_EQ;TEE_RED;RED_CON,"",15,600,회사 기본 예시 스펙 (수정해서 사용),대표값,피팅 치수 미입력 — fittings.csv에 입력해야 엘보·티를 만들 수 있음
+PP-SDR11,PP-R SDR11 융착,PP,DIN_8077,DIN_PP_FIT,"",SDR11,FUSION_SOCKET,"","",LR,CON,ELL90_LR;ELL45_LR;TEE_EQ;TEE_RED;RED_CON,"",15,150,회사 기본 예시 스펙 (수정해서 사용),대표값,피팅 치수 미입력 — fittings.csv에 입력해야 엘보·티를 만들 수 있음
+FRP-REP,FRP 대표,FRP,FRP_REP,FRP_FIT,"",REP,LAMINATE,"","",LR,CON,ELL90_LR;ELL45_LR;TEE_EQ;TEE_RED;RED_CON,"",50,600,회사 기본 예시 스펙 (수정해서 사용),대표값,피팅 치수 미입력 — fittings.csv에 입력해야 엘보·티를 만들 수 있음
